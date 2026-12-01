@@ -1,9 +1,10 @@
 # Verifies the hosted signed-webhook path (valid signature accepted once, tampered/stale rejected, replay blocked).
 # The production WEBHOOK_HMAC_SECRET is read through a hidden prompt, kept only in this process and never written to disk or logs.
 # Creates one synthetic webhook event record; deletes nothing.
-param([string]$BaseUrl = "https://routesphere-cloud.vercel.app")
+# Optional -SecretFile: a DPAPI-protected SecureString file (ConvertFrom-SecureString), readable only by the same Windows user.
+param([string]$BaseUrl = "https://routesphere-cloud.vercel.app", [string]$SecretFile = "")
 $ErrorActionPreference = "Stop"
-$secure = Read-Host "Paste the production WEBHOOK_HMAC_SECRET (hidden)" -AsSecureString
+$secure = if ($SecretFile) { Get-Content -Raw $SecretFile | ConvertTo-SecureString } else { Read-Host "Paste the production WEBHOOK_HMAC_SECRET (hidden)" -AsSecureString }
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {
     $env:WEBHOOK_HMAC_SECRET = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
