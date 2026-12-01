@@ -446,3 +446,10 @@ CI follow-up: run `46573724267` validated Prisma generation, npm audit, lint, bu
 | A14 | No eligible free host, public DNS/domain or HTTPS certificate was confirmed; local stack only. | `compose.yaml`, `infra/caddy/Caddyfile`, `PROJECT_STATUS.md`. |
 
 Coverage percentages, browser interaction evidence, OpenAPI validator output, independent per-assessment scoring and public deployment evidence remain pending. Keep atomic acceptance rows unverified where those specific artifacts are absent.
+
+## Coverage and deployment check update — 2026-12-01
+
+- Final pushed SHA: `90c273b`. GitHub Actions run `46576825708` completed successfully across Gitleaks, npm audit (zero vulnerabilities), API integration, lint/build, and route/tracking tests with line coverage. Reports: routes 98% (61 statements, 1 missed); tracking 89% (55 statements, 6 missed). Run URL: `https://github.com/Naik1437/RouteSphere/actions/runs/46576825708`.
+- Vercel read-only check: authenticated Hobby account, no linked RouteSphere project, and no RouteSphere project in the account listing. Vercel cannot run the existing persistent Postgres/Redis plus worker stack as configured. No eligible full-stack ₹0 host was verified; DNS/domain and HTTPS are absent.
+- A15 five local drills are evidenced at `docs/evidence/incident-simulations-20261201042934.md`; the automation is `scripts/run-incident-simulations.mjs`. Route and worker services were restored and all Compose services were running after the drill.
+- Remaining A01-A15 acceptance gaps: dashboards are not browser-tested; OpenAPI YAML not parsed by a local validator; deployment/HTTPS absent; atomic acceptance requirements remain unscored pending criterion-level evidence and independent review. Do not mark remaining matrix rows complete from implementation alone.

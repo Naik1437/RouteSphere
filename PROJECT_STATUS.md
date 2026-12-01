@@ -34,12 +34,12 @@ No completion, deployment, independent review or A01–A15 acceptance is claimed
 
 - Confirmed repository `C:\Users\neele\RouteSphere`, PowerShell and authenticated GitHub access. Compose stack is running: API, routes, tracking, worker, web, PostgreSQL and Redis; original persistent volumes were not changed.
 - A targeted credential-pattern scan over project source (excluding dependencies, Git metadata and internal assessment/directive) returned no matches. `.env` and the existing custom-format DB backup are ignored. Original `project 10.docx` and internal execution directive are now explicitly ignored for Git.
-- Updated `.github/workflows/ci.yml` to generate Prisma Client, run API integration tests against ephemeral Postgres/Redis with seeded data and API/worker processes, use the verified `python -m pytest` invocation for both Python services, and run lint/build. CI run `46574246951` passed every job on SHA `dfb61c9` (Gitleaks, npm audit, route/tracking tests, lint, build and API integration).
+- Updated `.github/workflows/ci.yml` to generate Prisma Client, run API integration tests against ephemeral Postgres/Redis with seeded data and API/worker processes, run Python coverage, and run lint/build. CI run `46576825708` passed every job on SHA `90c273b` (Gitleaks, npm audit, route/tracking tests and coverage, lint, build, migration/seed, service startup and API integration).
 - Expanded `docs/architecture.md` with data flow, failure boundaries, API/Postman pointers and deployment state. `docs/RouteSphere.postman_collection.json` parses as JSON. `docs/openapi.yaml` is present but a YAML/OpenAPI validator was not available locally, so contract validation remains pending.
 - Verification this resume: `npm run lint` passed; `npm run build` passed across web/API/worker; `npm run test:integration` passed 3/3 against the existing live local stack; route tests passed 6/6 and tracking tests passed 6/6 inside existing containers (Starlette/AnyIO deprecation warning).
-- Added Python coverage collection/reporting to CI and documented the matching local commands in `README.md`; the next CI run will provide actual coverage percentages.
+- Added Python coverage collection/reporting to CI and documented local commands in `README.md`. CI results: routes 98% (61 statements, 1 missed); tracking 89% (55 statements, 6 missed).
 - Gitleaks completed successfully in CI; targeted local credential-pattern scan also returned no matches. `npm audit --audit-level=high` reports zero vulnerabilities after root overrides resolve `deepmerge-ts@8.0.2` and `effect@3.22.5`.
-- Private GitHub repo `https://github.com/Naik1437/RouteSphere` exists. Commits `887d7ea`, `f3e6f89`, and `dfb61c9` are pushed to `master`; latest recorded CI run passed all jobs. See `https://github.com/Naik1437/RouteSphere/actions/runs/46574246951`.
+- Private GitHub repo `https://github.com/Naik1437/RouteSphere` exists. Commits `887d7ea`, `f3e6f89`, `dfb61c9`, and `90c273b` are pushed to `master`; CI on `90c273b` passed all jobs. See `https://github.com/Naik1437/RouteSphere/actions/runs/46576825708`.
 
 ### A15 local incident evidence
 
@@ -55,4 +55,6 @@ The successful incident run retained synthetic accounts, vehicles, shipments, GP
 
 Diagnosis and regression/prevention links are in the evidence report. These were local drills, not cloud incidents. Existing Postgres/Redis volumes were preserved; the script has `finally` restoration for route and worker services.
 
-Remaining: machine-validated OpenAPI contract, browser end-to-end dashboard evidence, assessment-by-assessment review, and any free-host/public-DNS/HTTPS deployment evidence. No completion or deployed acceptance is claimed.
+Vercel read-only check found a Hobby account but no linked/available RouteSphere project. Its existing project list has no RouteSphere project; Vercel alone does not host this Compose stack's persistent Postgres/Redis plus worker. No eligible full-stack ₹0 host, public DNS/domain or HTTPS endpoint was identified, so deployment was not attempted.
+
+Remaining: machine-validated OpenAPI contract, browser end-to-end dashboard evidence, assessment-by-assessment review, and any eligible host/public-DNS/HTTPS deployment evidence. No completion or deployed acceptance is claimed.
