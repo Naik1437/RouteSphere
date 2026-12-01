@@ -147,11 +147,12 @@ test("webhooks authenticate exact bytes, reject stale requests and prevent event
   const timestamp = String(Math.floor(Date.now() / 1000));
   const eventId = `webhook-${Date.now()}`;
   const raw = JSON.stringify({ event: "shipment.updated", synthetic: true });
-  const sign = (body, ts) => `sha256=${createHmac("sha256", secret).update(ts).update(".").update(body).digest("hex")}`;
+  const sign = (body, ts, id = eventId) => `sha256=${createHmac("sha256", secret).update(`${ts}.route-simulator.${id}.`).update(body).digest("hex")}`;
   const send = (body, ts = timestamp, signature = sign(body, ts), id = eventId) => fetch(`${base}/api/v1/webhooks/route-simulator`, { method: "POST", headers: { "content-type": "application/json", "x-routesphere-event-id": id, "x-routesphere-timestamp": ts, "x-routesphere-signature": signature }, body });
   assert.equal((await send(raw, timestamp, `sha256=${"0".repeat(64)}`, `${eventId}-bad`)).status, 401);
   const expired = String(Number(timestamp) - 301);
   assert.equal((await send(raw, expired, sign(raw, expired), `${eventId}-expired`)).status, 401);
+  assert.equal((await send(raw, timestamp, sign(raw, timestamp), `${eventId}-relabelled`)).status, 401);
   assert.equal((await send(raw)).status, 202);
   assert.equal((await send(raw)).status, 409);
 });
@@ -212,4 +213,32 @@ test("a shipment cannot hold more than one active assignment (repeated and concu
   const active = (await request("/api/v1/assignments", dispatcher.accessToken)).data.data.filter(a => a.shipmentId === raced || a.shipmentId === repeated);
   assert.equal(active.filter(a => a.shipmentId === raced).length, 1);
   assert.equal(active.filter(a => a.shipmentId === repeated).length, 1);
+});
+
+test("status transitions enforce warehouse scope, release, crew prerequisites and crew release on cancel", async () => {
+  const [dispatcher, customer, fleet, warehouse] = await Promise.all([login(emails.dispatcher), login(emails.customer), login(emails.fleet), login(emails.warehouse)]);
+  const warehouseId = JSON.parse(Buffer.from(warehouse.accessToken.split(".")[1], "base64url").toString()).warehouseId;
+  const suffix = Date.now();
+  const create = async (tag, extra = {}) => (await request("/api/v1/shipments", dispatcher.accessToken, "POST", { reference: `ST-${suffix}-${tag}`, customerId: customer.user.id, weightKg: 10, stops: [{ latitude: 12.97, longitude: 77.59 }], ...extra })).data.data.id;
+  const status = (token, id, s, tag) => request(`/api/v1/shipments/${id}/status`, token, "POST", { status: s, idempotencyKey: `st-${suffix}-${tag}` });
+  // R02: warehouse staff cannot set READY through the generic route; dispatch cannot skip warehouse handling.
+  const held = await create("held", { warehouseId });
+  assert.equal((await status(warehouse.accessToken, held, "READY", "w1")).status, 403);
+  const skipped = await status(dispatcher.accessToken, held, "READY", "d1");
+  assert.equal(skipped.status, 409); assert.equal(skipped.data.error.code, "WAREHOUSE_HANDLING_INCOMPLETE");
+  // R03: no transit without a crew.
+  const direct = await create("direct");
+  assert.equal((await status(dispatcher.accessToken, direct, "READY", "d2")).status, 200);
+  const noCrew = await status(dispatcher.accessToken, direct, "IN_TRANSIT", "d3");
+  assert.equal(noCrew.status, 409); assert.equal(noCrew.data.error.code, "ASSIGNMENT_REQUIRED");
+  // R03: cancelling releases the crew so the driver and vehicle can be assigned again.
+  const driver = (await request("/api/v1/drivers", fleet.accessToken, "POST", { email: `st-${suffix}@routesphere.test`, password: "RouteSphere-Status-Driver-2026!" })).data.data.id;
+  const vehicle = (await request("/api/v1/vehicles", fleet.accessToken, "POST", { registration: `ST-${suffix}`.slice(0, 24), capacityKg: 200 })).data.data.id;
+  const crewed = await create("crewed");
+  assert.equal((await request(`/api/v1/shipments/${crewed}/assign`, dispatcher.accessToken, "POST", { driverId: driver, vehicleId: vehicle, idempotencyKey: `st-${suffix}-a1` })).status, 201);
+  assert.equal((await status(dispatcher.accessToken, crewed, "CANCELLED", "d4")).status, 200);
+  const active = (await request("/api/v1/assignments", dispatcher.accessToken)).data.data;
+  assert.equal(active.some(a => a.shipmentId === crewed), false);
+  const next = await create("next");
+  assert.equal((await request(`/api/v1/shipments/${next}/assign`, dispatcher.accessToken, "POST", { driverId: driver, vehicleId: vehicle, idempotencyKey: `st-${suffix}-a2` })).status, 201);
 });

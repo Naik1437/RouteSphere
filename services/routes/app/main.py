@@ -23,6 +23,10 @@ class Stop(BaseModel):
     service_minutes:int=Field(default=0,ge=0,le=1440)
     @model_validator(mode="after")
     def validate_window(self):
+        for name in ("window_start", "window_end"):
+            value = getattr(self, name)
+            if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+                raise ValueError(f"{name} must include a timezone")
         if self.window_start and self.window_end and self.window_start > self.window_end:
             raise ValueError("window_start must not be after window_end")
         return self
