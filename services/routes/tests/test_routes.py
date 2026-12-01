@@ -32,3 +32,12 @@ def test_cloud_start_rejects_missing_or_default_service_token():
         assert result.returncode != 0 and "INTERNAL_SERVICE_TOKEN" in result.stderr
     ok = dict(base, VERCEL="1", INTERNAL_SERVICE_TOKEN="x" * 40)
     assert subprocess.run([sys.executable, "-c", "import app.main"], env=ok).returncode == 0
+
+
+def test_timezone_naive_delivery_window_is_rejected_not_500():
+    from fastapi.testclient import TestClient
+    from app.main import app, SERVICE_TOKEN
+    body = {"origin_lat": 12.97, "origin_lon": 77.59, "capacity_kg": 100, "start_at": "2026-12-01T10:00:00+00:00",
+            "stops": [{"id": "s1", "latitude": 12.98, "longitude": 77.6, "weight_kg": 5, "window_start": "2026-12-01T10:00:00", "window_end": "2026-12-01T12:00:00"}]}
+    response = TestClient(app).post("/v1/optimize", json=body, headers={"authorization": f"Bearer {SERVICE_TOKEN}"})
+    assert response.status_code == 422

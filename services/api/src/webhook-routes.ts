@@ -22,7 +22,7 @@ export function createWebhookRouter(prisma: PrismaClient) {
     if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(provider) || !/^[A-Za-z0-9._:-]{1,120}$/.test(eventId) || !rawBody) {
       return res.status(400).json({ error: { code: "INVALID_WEBHOOK", message: "Webhook headers or payload are invalid" } });
     }
-    if (!verifyWebhookSignature({ rawBody, timestamp, signature, secret })) {
+    if (!verifyWebhookSignature({ rawBody, timestamp, signature, secret, provider, eventId })) {
       return res.status(401).json({ error: { code: "INVALID_WEBHOOK_SIGNATURE", message: "Webhook signature is invalid or expired" } });
     }
     let payload: unknown;

@@ -26,7 +26,7 @@ paths:
         - { in: path, name: provider, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' } }
         - { in: header, name: X-RouteSphere-Event-Id, required: true, schema: { type: string, maxLength: 120 } }
         - { in: header, name: X-RouteSphere-Timestamp, required: true, description: Unix seconds, schema: { type: string, pattern: '^\d{10}$' } }
-        - { in: header, name: X-RouteSphere-Signature, required: true, description: 'sha256=hex(HMAC-SHA256(secret, timestamp + "." + exact raw JSON body))', schema: { type: string, pattern: '^sha256=[a-f0-9]{64}$' } }
+        - { in: header, name: X-RouteSphere-Signature, required: true, description: 'sha256=hex(HMAC-SHA256(secret, timestamp + "." + provider + "." + eventId + "." + exact raw JSON body))', schema: { type: string, pattern: '^sha256=[a-f0-9]{64}$' } }
       requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
       responses: { '202': { description: Event recorded }, '400': { description: Invalid headers or JSON }, '401': { description: Invalid signature or stale timestamp }, '409': { description: Replayed provider event ID }, '503': { description: HMAC secret is not configured } }
   /docs:
