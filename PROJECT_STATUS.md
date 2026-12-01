@@ -1,4 +1,4 @@
-﻿# RouteSphere Project 10 â€” current status
+# RouteSphere Project 10 â€” current status
 
 ## Current cloud checkpoint — 2026-12-01
 
@@ -11,6 +11,17 @@ This checkpoint supersedes conflicting historical claims below. The repository i
 - The cloud lifecycle acceptance test verifies warehouse release, assignment, transit, proof, delivery, cross-customer denial, and a fresh SENT notification. The backup script is read-only against the dedicated cloud database and validates the archive catalog. Both require observed results.
 - Remaining acceptance gates: full hosted test results, fresh worker completion, Swagger rendering, backup evidence, PR #3 merge/automatic deployment, and recording. Test records are synthetic; do not delete any database records without explicit authorization.
 - Independent reviewer baseline: approximately 1,015/1,500, not a final assessor grade.
+
+## Hosted acceptance evidence — 2026-12-01 (supersedes the "prior hosted Playwright failure" note above)
+
+Run from the reviewer workstation against https://routesphere-cloud.vercel.app on deployed commit `2748abc`, with owner approval; synthetic records only, nothing deleted.
+
+- `ROUTESPHERE_API_URL=<public URL> ROUTESPHERE_CLOUD_ACCEPTANCE=1 node --test tests/phase2-api.test.mjs`: 4 passed, 1 failed. Passed: five role logins and customer isolation; full lifecycle WH-1796120485617 warehouse release -> assignment -> transit -> POD -> DELIVERED with route optimization, GPS and ETA through the hosted Python services; concurrent assignment exclusivity; GPS invalid/duplicate/late/history protection; Swagger UI and OpenAPI. Fresh worker evidence: delivery notification SENT at 2026-12-01T10:21:31.695Z via the Hostless worker and Aiven Valkey.
+- The webhook case failed with 401 where 202 was expected: the test signs with the CI-only fallback secret, and production correctly rejects signatures not made with its own `WEBHOOK_HMAC_SECRET`. The rejection path is verified live; the valid-signature/replay path is verified only in CI. To verify it live, run once with the production secret in a local shell variable (never committed).
+- `PLAYWRIGHT_BASE_URL=<public URL> ROUTESPHERE_API_URL=<public URL> npx playwright test`: 5 passed (dispatcher map + assignment, driver GPS, warehouse action, customer location, fleet vehicle).
+- Local on branch `repair/final-acceptance`: component tests 3/3, webhook security 2/2, OpenAPI validation 1/1, lint passed.
+- Repair: CI `deploy` job (master only, after all checks; inert until the Vercel secrets exist) with a post-deploy smoke test; README deployment section corrected.
+- Still open: cloud backup evidence (`scripts/backup-cloud.ps1`, operator-run), PR #3 merge, Vercel secrets for automatic deployment, demo recording.
 
 ## Historical checkpoints (retained for traceability)
 
