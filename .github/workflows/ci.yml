@@ -1,11 +1,9 @@
-﻿name: RouteSphere CI
+name: RouteSphere CI
 on:
   push:
     branches: ["**"]
   pull_request:
-permissions:
-  contents: read
-jobs:
+permissions:`r`n  contents: read`r`n  pull-requests: read`r`njobs:
   source-security:
     runs-on: ubuntu-latest
     steps:
