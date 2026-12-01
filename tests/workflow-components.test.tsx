@@ -20,8 +20,13 @@ test("driver controls follow the allowed shipment state transitions", () => {
 });
 
 test("workflow results display returned route, ETA and GPS values", () => {
-  const route = renderToStaticMarkup(<WorkflowResult kind="route" response={{data:{route:{distance_km:4.56,estimated_minutes:12}}}}/>);
+  const route = renderToStaticMarkup(<WorkflowResult kind="route" response={{data:{route:{distance_km:4.56,estimated_minutes:12,route:[
+    {stop_id:"first",leg_km:1.25,arrival:"2026-12-02T12:00:00Z"},
+    {stop_id:"second",leg_km:3.31,arrival:"2026-12-02T12:12:00Z"}
+  ]}}}}/>);
   assert.match(route,/4\.56 km/); assert.match(route,/12\.00 min/);
+  assert.match(route,/Stop sequence/);
+  assert.match(route,/Stop 1">1\.25 km leg.*Stop 2">3\.31 km leg/);
   const eta = renderToStaticMarkup(<WorkflowResult kind="eta" response={{data:{distance_km:2,estimated_minutes:8}}}/>);
   assert.match(eta,/Estimated arrival/); assert.match(eta,/8\.00 min/);
   const location = renderToStaticMarkup(<WorkflowResult kind="location" response={{data:{latitude:12.97,longitude:77.59}}}/>);
