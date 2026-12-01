@@ -66,7 +66,7 @@ Remaining from the prior phase: assessment-by-assessment review and any eligible
 - Added inline dispatcher SVG map as `apps/web/components/dispatcher-map.tsx`. Playwright exercised all five role flows against the existing local stack: 5 passed, 0 failed. Concrete run note: `docs/evidence/playwright-role-workflows-2026-12-01.md`; source: `tests/e2e/roles.spec.ts`.
 - Expanded `docs/architecture.md` with ER and request/data-flow Mermaid diagrams and webhook signature/replay rules. Expanded `docs/RouteSphere.postman_collection.json` with dispatch, route, GPS, warehouse, fleet, notification and signed webhook requests. Added test runner config in `playwright.config.ts` and CI browser workflow steps.
 - Local `npm run lint`, `npm run build`, webhook unit tests and OpenAPI validation passed. Final `npm audit --audit-level=high` after dependency additions reported 0 vulnerabilities.
-- Feature branch `feature/webhook-playwright-submission` is pushed at `6c36cac875ae9940639911e2c8f46a150f9a5119`. GitHub Actions run `46581775903` passed: https://github.com/Naik1437/RouteSphere/actions/runs/46581775903. PR #1 is open at https://github.com/Naik1437/RouteSphere/pull/1. Annotated tag `v0.2.0-rc.1` is pushed on the CI-passing commit. PR review/merge is not claimed.
+- Feature branch `feature/webhook-playwright-submission` is pushed at `6c36cac875ae9940639911e2c8f46a150f9a5119`. GitHub Actions run `46581775903` passed on implementation SHA `6c36cac`. After the documentation-only evidence commit `2401eb8`, run `46582585564` passed and run `46582591156` failed the Secret scan job; exact finding details were unavailable before the timebox. Treat the latest head as not fully green. PR #1 is open at https://github.com/Naik1437/RouteSphere/pull/1. Annotated tag `v0.2.0-rc.1` is pushed on the CI-passing commit. PR review/merge is not claimed.
 - Deployment remains blocked under â‚¹0: Vercel Hobby was inspected read-only; no RouteSphere project exists, and Vercel alone cannot host this Compose stack's persistent DB/Redis plus worker. No cloud provisioning was attempted.
 
 Feature branch CI ran the DB-backed webhook integration suite successfully, along with the Playwright browser suite. Existing local database volumes were left untouched.
@@ -74,4 +74,5 @@ Feature branch CI ran the DB-backed webhook integration suite successfully, alon
 
 - Governance evidence: gh api repos/Naik1437/RouteSphere/branches/master/protection returned HTTP 403 because branch protection for a private repository requires GitHub Pro or public visibility. Repository visibility was preserved; no paid upgrade or public exposure was made.
 - Final remote CI on feature SHA 6c36cac: run 46581775903 succeeded. PR #1 is open; tag 0.2.0-rc.1 is published. No merge/review approval claimed.
+
 
