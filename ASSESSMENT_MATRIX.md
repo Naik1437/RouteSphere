@@ -489,3 +489,5 @@ No score or acceptance credit is asserted for public deployment until all accept
 - Hosted role workflow rerun on `ca27330`: assignment fixture returned HTTP 500; one failed, four not run. Vercel runtime log identified a closed/missing Prisma transaction. Cloud-only transaction budget and Mumbai-region remediation implemented; do not mark workflow acceptance or deployment readiness until the hosted rerun passes.
 
 Hosted acceptance (2026-12-01, commit 2748abc): cloud integration 4/5 (webhook valid-signature case needs the production secret; rejection verified), hosted Playwright 5/5, fresh worker SENT notification. Details in PROJECT_STATUS.md.
+
+Final evidence (2026-12-01, production = master edfb453): hosted integration 5/6 plus hosted signed webhook 1/1 (202/401/401/409) after secret rotation; hosted Playwright 5/5; read-only cloud backup `routesphere-cloud-20261201-164624.dump` (60,560 bytes) validated by `pg_restore --list` (operator-reported); production incident a048bbb (docs ENOENT) detected by smoke test, rolled back in about 2 minutes, fixed in PR #6, promoted and verified. A03/A08/A14/A15 evidence: see PROJECT_STATUS.md "Final verified evidence".
