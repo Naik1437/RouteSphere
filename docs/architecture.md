@@ -18,3 +18,81 @@ POD and shipping-label records are synthetic metadata; no public object-storage 
 - Importable requests: `docs/RouteSphere.postman_collection.json` (replace demo password before use).
 - Setup, seeded synthetic roles, checks and local URLs: `README.md`.
 - Runtime evidence and blockers: `PROJECT_STATUS.md`.
+
+## Webhook contract
+
+POST `/api/v1/webhooks/{provider}` with `X-RouteSphere-Event-Id`, Unix-seconds `X-RouteSphere-Timestamp`, and `X-RouteSphere-Signature: sha256=<hex>`. Compute HMAC-SHA256 over the exact raw request bytes prefixed by `<timestamp>.`, using `WEBHOOK_HMAC_SECRET`. Requests outside the five-minute window, malformed headers, or signature mismatches are rejected. `(provider,eventId)` is unique in PostgreSQL, so replay returns HTTP 409. The endpoint stores signed JSON metadata and does not apply arbitrary provider payloads to shipment state.
+
+## Data relationships
+
+```mermaid
+erDiagram
+  USER ||--o{ REFRESH_TOKEN : owns
+  USER ||--o{ SHIPMENT : customer
+  USER ||--o{ ASSIGNMENT : driver
+  USER ||--o{ PROOF_OF_DELIVERY : uploads
+  WAREHOUSE ||--o{ USER : staffs
+  WAREHOUSE ||--o{ SHIPMENT : handles
+  WAREHOUSE ||--o{ WAREHOUSE_EVENT : records
+  VEHICLE ||--o{ ASSIGNMENT : serves
+  SHIPMENT ||--o{ STOP : contains
+  SHIPMENT ||--o{ ASSIGNMENT : assigned
+  SHIPMENT ||--o{ GPS_EVENT : records
+  SHIPMENT ||--o| GPS_PROJECTION : projects
+  SHIPMENT ||--o{ STATUS_TRANSITION : changes
+  SHIPMENT ||--o{ POD : proves
+  SHIPMENT ||--o{ NOTIFICATION : notifies
+  SHIPMENT ||--o{ WAREHOUSE_EVENT : handles
+  SHIPMENT ||--o{ PROVIDER_ARTIFACT : labels
+  VEHICLE ||--o{ MAINTENANCE : services
+  SHIPMENT ||--o{ ROUTE_PLAN : plans
+  VEHICLE ||--o{ ROUTE_PLAN : routes
+  USER { string id PK; string email; string role }
+  REFRESH_TOKEN { string id PK; string userId FK; datetime expiresAt; datetime revokedAt }
+  WAREHOUSE { string id PK; string code UK; string name }
+  SHIPMENT { string id PK; string reference UK; string customerId FK; string warehouseId FK; string status }
+  STOP { string id PK; string shipmentId FK; int sequence; float latitude; float longitude }
+  ASSIGNMENT { string id PK; string shipmentId FK; string driverId FK; string vehicleId FK; boolean active }
+  GPS_EVENT { string id PK; string shipmentId FK; string eventId UK; datetime occurredAt }
+  GPS_PROJECTION { string shipmentId PK; float latitude; float longitude; datetime occurredAt }
+  STATUS_TRANSITION { string id PK; string shipmentId FK; string idempotencyKey UK }
+  PROOF_OF_DELIVERY { string id PK; string shipmentId FK; string uploadedById FK; string storageKey }
+  MAINTENANCE { string id PK; string vehicleId FK; string shipmentId FK; datetime dueAt }
+  WAREHOUSE_EVENT { string id PK; string shipmentId FK; string warehouseId FK; string idempotencyKey UK }
+  NOTIFICATION { string id PK; string shipmentId FK; string status; string idempotencyKey UK }
+  PROVIDER_ARTIFACT { string id PK; string shipmentId FK; string reference UK }
+  ROUTE_PLAN { string id PK; string shipmentId FK; string vehicleId FK; float distanceKm }
+  WEBHOOK_EVENT { string id PK; string provider; string eventId; string payloadHash }
+```
+
+## Request/data flow
+
+```mermaid
+sequenceDiagram
+  actor Operator
+  participant Web as Next.js dashboard
+  participant API as Express API
+  participant DB as PostgreSQL
+  participant Route as FastAPI route service
+  participant Track as FastAPI tracking service
+  participant Queue as Redis/BullMQ
+  participant Worker
+  Operator->>Web: role action
+  Web->>API: authenticated REST request
+  API->>API: authenticate and enforce role/resource scope
+  opt Dispatch/route request
+    API->>Route: route feasibility / optimization
+    Route-->>API: sequence, distance and feasibility
+  end
+  opt GPS event or ETA request
+    API->>Track: validate GPS event or estimate ETA
+    Track-->>API: validation or ETA result
+  end
+  API->>DB: persist authorized event / domain transaction
+  API->>Queue: enqueue durable notification/event
+  Worker->>Queue: consume with retry/backoff
+  Worker->>DB: persist attempt and delivery state
+  API-->>Web: scoped response
+```
+
+The dispatcher map is inline SVG rendered from shipment stop coordinates and the latest accepted GPS projections. It is a synthetic-coordinate overview, not a road-tile map or turn-by-turn navigation layer.

@@ -57,4 +57,16 @@ Diagnosis and regression/prevention links are in the evidence report. These were
 
 Vercel read-only check found a Hobby account but no linked/available RouteSphere project. Its existing project list has no RouteSphere project; Vercel alone does not host this Compose stack's persistent Postgres/Redis plus worker. No eligible full-stack ₹0 host, public DNS/domain or HTTPS endpoint was identified, so deployment was not attempted.
 
-Remaining: machine-validated OpenAPI contract, browser end-to-end dashboard evidence, assessment-by-assessment review, and any eligible host/public-DNS/HTTPS deployment evidence. No completion or deployed acceptance is claimed.
+Remaining from the prior phase: assessment-by-assessment review and any eligible host/public-DNS/HTTPS deployment evidence. The submission work below updates the OpenAPI and browser evidence state.
+
+## Final submission work — 2026-12-01
+
+- Added raw-body HMAC-SHA256 verification with timestamp freshness (300 seconds), constant-time signature comparison and PostgreSQL replay uniqueness at `(provider,eventId)`. Files: `services/api/src/webhook-security.ts`, `services/api/src/webhook-routes.ts`, `services/api/prisma/schema.prisma`, migration `services/api/prisma/migrations/20261201020000_webhook_replay/migration.sql`. Regression tests: `tests/webhook-security.test.mjs` passed 2/2 for exact-byte tampering, malformed signatures and stale timestamps; API integration test now covers invalid signature, expiry, accept-once and replay conflict.
+- Extracted API documentation and webhook handlers into `services/api/src/docs-routes.ts` and `services/api/src/webhook-routes.ts`. Local smoke returned Swagger UI HTTP 200 and `/openapi.json` HTTP 200 with OpenAPI 3.1 and webhook path. OpenAPI parser test passed 1/1; Postman collection parsed as JSON.
+- Added inline dispatcher SVG map as `apps/web/components/dispatcher-map.tsx`. Playwright exercised all five role flows against the existing local stack: 5 passed, 0 failed. Concrete run note: `docs/evidence/playwright-role-workflows-2026-12-01.md`; source: `tests/e2e/roles.spec.ts`.
+- Expanded `docs/architecture.md` with ER and request/data-flow Mermaid diagrams and webhook signature/replay rules. Expanded `docs/RouteSphere.postman_collection.json` with dispatch, route, GPS, warehouse, fleet, notification and signed webhook requests. Added test runner config in `playwright.config.ts` and CI browser workflow steps.
+- Local `npm run lint`, `npm run build`, webhook unit tests and OpenAPI validation passed. Final `npm audit --audit-level=high` after dependency additions reported 0 vulnerabilities.
+- Feature branch is `feature/webhook-playwright-submission`. The branch push, PR, release tag and governance inspection are not yet complete. The PR must be checked for actual CI results before creating a release tag.
+- Deployment remains blocked under ₹0: Vercel Hobby was inspected read-only; no RouteSphere project exists, and Vercel alone cannot host this Compose stack's persistent DB/Redis plus worker. No cloud provisioning was attempted.
+
+At this point the new webhook endpoint has local unit and implementation checks; its DB-backed end-to-end test awaits the feature branch CI run because the local running API/database stack was intentionally not migrated or replaced.

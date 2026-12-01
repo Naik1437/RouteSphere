@@ -228,3 +228,14 @@ model RoutePlan {
   createdAt DateTime @default(now())
   @@index([shipmentId, createdAt])
 }
+model WebhookEvent {
+  id String @id @default(cuid())
+  provider String
+  eventId String
+  signatureTimestamp DateTime
+  payloadHash String
+  payload Json
+  receivedAt DateTime @default(now())
+  @@unique([provider, eventId])
+  @@index([receivedAt])
+}

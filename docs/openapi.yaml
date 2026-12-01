@@ -18,6 +18,21 @@ paths:
     post: { security: [], summary: Rotate and revoke refresh token, responses: { '200': { description: Rotated access/refresh pair }, '401': { description: Invalid or revoked token } } }
   /api/v1/auth/logout:
     post: { summary: Revoke current refresh token, responses: { '204': { description: Revoked } } }
+  /api/v1/webhooks/{provider}:
+    post:
+      security: []
+      summary: Accept a timestamped HMAC-signed provider event once (5 minute replay window)
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,39}$' } }
+        - { in: header, name: X-RouteSphere-Event-Id, required: true, schema: { type: string, maxLength: 120 } }
+        - { in: header, name: X-RouteSphere-Timestamp, required: true, description: Unix seconds, schema: { type: string, pattern: '^\d{10}$' } }
+        - { in: header, name: X-RouteSphere-Signature, required: true, description: 'sha256=hex(HMAC-SHA256(secret, timestamp + "." + exact raw JSON body))', schema: { type: string, pattern: '^sha256=[a-f0-9]{64}$' } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { '202': { description: Event recorded }, '400': { description: Invalid headers or JSON }, '401': { description: Invalid signature or stale timestamp }, '409': { description: Replayed provider event ID }, '503': { description: HMAC secret is not configured } }
+  /docs:
+    get: { security: [], summary: Interactive Swagger UI, responses: { '200': { description: Swagger UI HTML } } }
+  /openapi.json:
+    get: { security: [], summary: Parsed OpenAPI JSON document, responses: { '200': { description: OpenAPI 3.1 contract } } }
   /api/v1/shipments:
     get: { summary: List shipments scoped by role, parameters: [{ in: query, name: status, schema: { type: string } }, { in: query, name: cursor, schema: { type: string } }, { in: query, name: limit, schema: { type: integer, maximum: 100 } }], responses: { '200': { description: Scoped shipment page } } }
     post: { summary: Create shipment and stops (dispatcher), requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ShipmentCreate' } } } }, responses: { '201': { description: Created }, '400': { description: Invalid data }, '409': { description: Duplicate reference } } }

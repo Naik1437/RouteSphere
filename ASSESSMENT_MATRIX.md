@@ -453,3 +453,15 @@ Coverage percentages, browser interaction evidence, OpenAPI validator output, in
 - Vercel read-only check: authenticated Hobby account, no linked RouteSphere project, and no RouteSphere project in the account listing. Vercel cannot run the existing persistent Postgres/Redis plus worker stack as configured. No eligible full-stack ₹0 host was verified; DNS/domain and HTTPS are absent.
 - A15 five local drills are evidenced at `docs/evidence/incident-simulations-20261201042934.md`; the automation is `scripts/run-incident-simulations.mjs`. Route and worker services were restored and all Compose services were running after the drill.
 - Remaining A01-A15 acceptance gaps: dashboards are not browser-tested; OpenAPI YAML not parsed by a local validator; deployment/HTTPS absent; atomic acceptance requirements remain unscored pending criterion-level evidence and independent review. Do not mark remaining matrix rows complete from implementation alone.
+
+## Final submission evidence — 2026-12-01 (feature branch pending CI)
+
+| Scope | Actual result | Evidence path |
+|---|---|---|
+| Webhook security / replay | Unit suite 2/2 passed. API integration test covers 401 bad signature, 401 expired request, 202 first delivery, 409 replay; it awaits CI because local API/DB was intentionally left untouched. | `services/api/src/webhook-security.ts`, `services/api/src/webhook-routes.ts`, `services/api/prisma/migrations/20261201020000_webhook_replay/migration.sql`, `tests/webhook-security.test.mjs`, `tests/phase2-api.test.mjs`. |
+| Dispatcher map / five roles | Playwright 5/5 passed against local existing stack: dispatcher assignment/map, driver GPS, warehouse receive, customer location, fleet vehicle. | `apps/web/components/dispatcher-map.tsx`, `tests/e2e/roles.spec.ts`, `playwright.config.ts`, `docs/evidence/playwright-role-workflows-2026-12-01.md`. |
+| Modularity / docs | API handlers split into docs/webhook modules; SVG map is a separate component. OpenAPI YAML validation 1/1; Swagger HTTP 200 and JSON contract HTTP 200; Postman JSON parses; ER/data-flow Mermaid diagrams expanded. | `services/api/src/docs-routes.ts`, `services/api/src/webhook-routes.ts`, `docs/openapi.yaml`, `docs/RouteSphere.postman_collection.json`, `docs/architecture.md`, `tests/openapi-validation.test.mjs`. |
+| Local engineering checks | Lint/build passed; API, worker and web compiled. `npm audit --audit-level=high` reported 0 findings. | Current working tree on `feature/webhook-playwright-submission`; final SHA/run pending push. |
+| Governance / deployment | Feature branch local; PR, release tag and branch governance inspection pending. Cloud deployment not attempted: no RouteSphere project at Vercel and no full-stack ₹0 host verified. | `PROJECT_STATUS.md`; Vercel read-only CLI results. |
+
+Do not claim final CI, PR review, release tag or merged status until remote evidence exists.
