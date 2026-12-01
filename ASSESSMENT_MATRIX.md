@@ -423,3 +423,10 @@ Latest verified addendum: API integration tests passed 3/3 (five role logins, is
 | A15 incidents | `PROJECT_STATUS.md` | No new controlled reproduction or incident evidence captured. All five required drills remain open. |
 
 Focused checks in resume: route tests 6/6 and tracking tests 6/6 passed inside current containers; web production build reported successful. Remote CI, API test recapture after workflow edit, complete build output, coverage report and deployment evidence remain pending. Do not promote requirements to VERIFIED solely from implementation presence.
+
+## Resume verification update — 2026-12-01
+
+- Local checks after the CI repair: `npm run lint` exit 0; `npm run build` exit 0 for Next.js, API and worker; `npm run test:integration` exit 0 (3/3); route Python suite 6/6 and tracking Python suite 6/6.
+- `npm audit --audit-level=high` exit 0, 0 vulnerabilities. Root overrides resolve `deepmerge-ts@8.0.2` and `effect@3.22.5` for Prisma's config dependency. Lockfile regenerated.
+- GitHub repository is private at `https://github.com/Naik1437/RouteSphere`; initial pushed SHA `887d7ea`. Initial Actions run `46565523492` failed because Prisma Client generation and test databases were absent from CI. `.github/workflows/ci.yml` now generates Prisma Client and starts ephemeral Postgres/Redis, migrations, seed, API and worker before integration tests. Corrected workflow result is pending push/re-run.
+- No change to A15: all five controlled incident drills and real incident evidence remain outstanding. A14 cloud/HTTPS remains unverified; no eligible free host or public DNS is established. OpenAPI machine validation and dashboard browser tests remain open.
