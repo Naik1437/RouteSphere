@@ -19,6 +19,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Dependency audit
         run: npm audit --audit-level=high
+      - name: Deploy gate regression
+        run: node --test tests/deploy-gate.test.mjs
   python:
     runs-on: ubuntu-latest
     strategy:
@@ -105,8 +107,8 @@ jobs:
       - run: npm run test:e2e
 
   deploy:
-    # Automatic production deployment after every green master push.
-    # Inert until repository secrets VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID are configured.
+    # Production deployment: master pushes only (never pull requests or other branches).
+    # Fails explicitly when a secret is missing/empty, the token is invalid, the deploy fails, or smoke checks fail.
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [source-security, python, node]
     runs-on: ubuntu-latest
@@ -117,20 +119,22 @@ jobs:
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
-      - name: Skip when deployment secrets are absent
-        id: gate
+      - name: Require deployment secrets
+        run: bash scripts/ci/check-deploy-secrets.sh
+      - name: Verify Vercel credentials
+        # The CLI reads VERCEL_TOKEN from the environment; the token never appears on a command line.
+        run: npx --yes vercel@latest whoami > /dev/null || { echo "::error title=Invalid Vercel credentials::VERCEL_TOKEN was rejected by Vercel"; exit 1; }
+      - name: Deploy to production
+        id: deploy
         run: |
-          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"; echo "Vercel secrets not configured; deployment skipped."
-          else
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.gate.outputs.enabled == 'true'
-        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+          set -o pipefail
+          url=$(npx --yes vercel@latest deploy --prod --yes | tail -n 1)
+          case "$url" in https://*.vercel.app) ;; *) echo "::error::Deployment did not return a deployment URL"; exit 1 ;; esac
+          echo "url=$url" >> "$GITHUB_OUTPUT"; echo "Deployed $url"
       - name: Post-deploy smoke
-        if: steps.gate.outputs.enabled == 'true'
         run: |
           base=https://routesphere-cloud.vercel.app
-          curl -fsS --retry 5 --retry-delay 10 "$base/health/ready" | grep -q '"ready"'
+          curl -fsS --retry 5 --retry-delay 10 --retry-all-errors "$base/health/ready" | grep -q '"ready"'
           curl -fsS "$base/openapi.json" | grep -q '"openapi"'
           curl -fsS "$base/docs/" | grep -qi swagger
+          curl -fsS -o /dev/null "$base/"
