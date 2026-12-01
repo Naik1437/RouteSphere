@@ -52,7 +52,7 @@ services:
     healthcheck: { test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8011/health/ready')"], interval: 10s, timeout: 4s, retries: 5 }
   web:
     build: { context: ., dockerfile: apps/web/Dockerfile }
-    environment: { NEXT_PUBLIC_API_BASE_URL: /api/v1 }
+    environment: { NEXT_PUBLIC_API_BASE_URL: /api/v1, API_INTERNAL_URL: "http://api:4010" }
     depends_on: { api: { condition: service_healthy } }
     ports: ["127.0.0.1:3010:3010"]
   caddy:
@@ -68,3 +68,5 @@ volumes:
   redis_data:
   caddy_data:
   caddy_config:
+
+
