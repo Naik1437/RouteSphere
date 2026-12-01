@@ -43,6 +43,7 @@ app.post("/api/v1/shipments/:id/assign", authenticate, allow("DISPATCHER"), rout
     const [driver, vehicle] = await Promise.all([tx.user.findUniqueOrThrow({ where: { id: p.data.driverId } }), tx.vehicle.findUniqueOrThrow({ where: { id: p.data.vehicleId } })]);
     if (!["CREATED", "READY"].includes(s.status) || driver.role !== "DRIVER" || !driver.active || !vehicle.active || vehicle.capacityKg < s.weightKg) throw new Error("INFEASIBLE");
     if (s.stops.some(x => x.windowStart && x.windowEnd && x.windowStart > x.windowEnd)) throw new Error("WINDOW");
+    if (await tx.assignment.count({ where: { shipmentId: s.id, active: true } })) throw new Error("SHIPMENT_ASSIGNED");
     const busy = await tx.assignment.count({ where: { active: true, OR: [{ driverId: driver.id }, { vehicleId: vehicle.id }] } }); if (busy) throw new Error("BUSY");
     const a = await tx.assignment.create({ data: { shipmentId: s.id, driverId: driver.id, vehicleId: vehicle.id } });
     await tx.shipment.update({ where: { id: s.id }, data: { status: "READY" } });
@@ -53,7 +54,7 @@ app.post("/api/v1/shipments/:id/assign", authenticate, allow("DISPATCHER"), rout
     await queue.add("shipment.assigned", { assignmentId: result.assignment.id }, { jobId: `assignment-${result.assignment.id}`, attempts: 5, backoff: { type: "exponential", delay: 1000 } });
     if (result.notificationId) await enqueueNotification(result.notificationId);
     return res.status(201).json({ data: result.assignment });
-  } catch (e) { if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2002" || e.code === "P2034")) return res.status(409).json({ error: { code: "ASSIGNMENT_CONFLICT", message: "Driver, vehicle, or shipment was concurrently assigned" } }); if (e instanceof Error && ["INFEASIBLE", "WINDOW", "BUSY"].includes(e.message)) return res.status(409).json({ error: { code: "ASSIGNMENT_INFEASIBLE", message: "Capacity, delivery window, availability, or shipment state prevents assignment" } }); throw e; }
+  } catch (e) { if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2002" || e.code === "P2034" || (e.code === "P2010" && (e.meta as { code?: string } | undefined)?.code === "40001"))) return res.status(409).json({ error: { code: "ASSIGNMENT_CONFLICT", message: "Driver, vehicle, or shipment was concurrently assigned" } }); if (e instanceof Error && e.message === "SHIPMENT_ASSIGNED") return res.status(409).json({ error: { code: "SHIPMENT_ALREADY_ASSIGNED", message: "Shipment already has an active assignment" } }); if (e instanceof Error && ["INFEASIBLE", "WINDOW", "BUSY"].includes(e.message)) return res.status(409).json({ error: { code: "ASSIGNMENT_INFEASIBLE", message: "Capacity, delivery window, availability, or shipment state prevents assignment" } }); throw e; }
 }));
 
 app.post("/api/v1/shipments/:id/status", authenticate, route(async (req, res) => {
