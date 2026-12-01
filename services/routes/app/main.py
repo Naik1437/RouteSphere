@@ -6,7 +6,13 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, model_validator
 from math import asin, cos, radians, sin, sqrt
 app=FastAPI(title="RouteSphere Route Optimization",version="0.1.0")
-SERVICE_TOKEN=os.getenv("INTERNAL_SERVICE_TOKEN", "local_service_token_change_me")
+def _require_service_token(value):
+    """Refuse to start on Vercel without a strong, non-default internal service token."""
+    if os.getenv("VERCEL") == "1" and (not value or len(value) < 32 or "change_me" in value or "local_only" in value):
+        raise RuntimeError("Required cloud configuration missing or unsafe: INTERNAL_SERVICE_TOKEN")
+    return value
+
+SERVICE_TOKEN=_require_service_token(os.getenv("INTERNAL_SERVICE_TOKEN", "local_service_token_change_me"))
 class Stop(BaseModel):
     id:str
     latitude:float=Field(ge=-90,le=90)

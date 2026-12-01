@@ -1,48 +1,21 @@
-import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response, type RequestHandler } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import jwt from "jsonwebtoken";
-import bcrypt from "bcryptjs";
-import { z } from "zod";
-import { Prisma, PrismaClient, type Role, type ShipmentStatus } from "@prisma/client";
-import { Queue } from "bullmq";
-import Redis from "ioredis";
-import "dotenv/config";
 import { createWebhookRouter } from "./webhook-routes.js";
 import { createDocsRouter } from "./docs-routes.js";
+import { prisma, redis, queue, onVercel, port } from "./context.js";
+import { route, requestId, errorHandler } from "./http.js";
+import { registerAuthRoutes } from "./routes/auth.js";
+import { registerShipmentsRoutes } from "./routes/shipments.js";
+import { registerFleetRoutes } from "./routes/fleet.js";
+import { registerTrackingRoutes } from "./routes/tracking.js";
+import { registerWarehouseRoutes } from "./routes/warehouse.js";
+import { registerIntegrationsRoutes } from "./routes/integrations.js";
 
-const onVercel = process.env.VERCEL === "1";
-if (onVercel) {
-  for (const key of ["DATABASE_URL", "REDIS_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "INTERNAL_SERVICE_TOKEN", "WEBHOOK_HMAC_SECRET"]) {
-    const value = process.env[key];
-    if (!value || (key.endsWith("SECRET") || key === "INTERNAL_SERVICE_TOKEN") && (value.length < 32 || value.includes("change_me") || value.includes("local_only"))) {
-      throw new Error(`Required cloud configuration missing or unsafe: ${key}`);
-    }
-  }
-  if (process.env.JWT_ACCESS_SECRET === process.env.JWT_REFRESH_SECRET) throw new Error("JWT secrets must be distinct");
-}
-// Keep local defaults; managed PostgreSQL can need more time after a cold start.
-const prisma = new PrismaClient(onVercel ? {
-  transactionOptions: { maxWait: 10_000, timeout: 25_000 },
-} : undefined);
-const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: onVercel ? 1 : null });
-const queue = new Queue("routesphere-events", { connection: redis });
 const app = express();
-const port = Number(process.env.API_PORT ?? 4010);
-const accessSecret = process.env.JWT_ACCESS_SECRET ?? "local_only_change_to_32_chars_minimum";
-const refreshSecret = process.env.JWT_REFRESH_SECRET ?? "local_only_change_to_32_chars_minimum";
-const serviceToken = process.env.INTERNAL_SERVICE_TOKEN ?? "local_service_token_change_me";
-const roles: Role[] = ["DISPATCHER", "DRIVER", "WAREHOUSE_OPERATOR", "CUSTOMER", "FLEET_ADMIN"];
-const hash = (value: string) => crypto.createHash("sha256").update(value).digest("hex");
-const accessToken = (u: { id: string; role: Role; warehouseId?: string | null }) => jwt.sign({ sub: u.id, role: u.role, warehouseId: u.warehouseId ?? undefined }, accessSecret, { expiresIn: (process.env.ACCESS_TOKEN_TTL ?? "15m") as jwt.SignOptions["expiresIn"] });
-type Principal = { sub: string; role: Role; warehouseId?: string };
-declare global { namespace Express { interface Request { principal?: Principal; cookies?: Record<string, string> } } }
-type AsyncRoute = (req: Request, res: Response, next: NextFunction) => unknown | Promise<unknown>;
-const route = (fn: AsyncRoute): RequestHandler => (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
-
 if (onVercel) app.set("trust proxy", 1);
+app.use(requestId);
 app.disable("x-powered-by"); app.use(helmet());
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? "http://localhost:3010", credentials: true }));
 app.use(createDocsRouter());
@@ -53,171 +26,14 @@ app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyH
 app.get("/health/live", (_req, res) => res.json({ status: "ok" }));
 app.get("/health/ready", route(async (_req, res) => { await prisma.$queryRaw`SELECT 1`; await redis.ping(); res.json({ status: "ready" }); }));
 
-const authenticate: RequestHandler = (req, res, next) => {
-  const token = req.header("authorization")?.replace(/^Bearer /i, "");
-  if (!token) return res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Sign in required" } });
-  try { const p = jwt.verify(token, accessSecret) as jwt.JwtPayload; if (typeof p.sub !== "string" || !roles.includes(p.role)) throw new Error("invalid principal"); req.principal = { sub: p.sub, role: p.role, ...(typeof p.warehouseId === "string" ? { warehouseId: p.warehouseId } : {}) }; next(); }
-  catch { return res.status(401).json({ error: { code: "TOKEN_INVALID", message: "Access token is invalid" } }); }
-};
-const allow = (...permitted: Role[]): RequestHandler => (req, res, next) => req.principal && permitted.includes(req.principal.role) ? next() : res.status(403).json({ error: { code: "FORBIDDEN", message: "Role not permitted" } });
-const issueRefresh = async (userId: string) => {
-  const token = jwt.sign({ sub: userId, jti: crypto.randomUUID() }, refreshSecret, { expiresIn: `${Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 14)}d` as jwt.SignOptions["expiresIn"] });
-  const decoded = jwt.decode(token) as jwt.JwtPayload;
-  const row = await prisma.refreshToken.create({ data: { tokenHash: hash(token), userId, expiresAt: new Date((decoded.exp ?? 0) * 1000) } });
-  return { token, row };
-};
-const newRefreshToken = (userId: string) => jwt.sign({ sub: userId, jti: crypto.randomUUID() }, refreshSecret, { expiresIn: `${Number(process.env.REFRESH_TOKEN_TTL_DAYS ?? 14)}d` as jwt.SignOptions["expiresIn"] });
-const setRefreshCookie = (res: Response, token: string) => res.cookie("refreshToken", token, { httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production", path: "/api/v1/auth", maxAge: 14 * 86_400_000 });
-app.post("/api/v1/auth/login", route(async (req, res) => {
-  const p = z.object({ email: z.string().email(), password: z.string().min(10) }).safeParse(req.body);
-  if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Valid email and password are required" } });
-  const user = await prisma.user.findUnique({ where: { email: p.data.email.toLowerCase() } });
-  if (!user?.active || !(await bcrypt.compare(p.data.password, user.passwordHash))) return res.status(401).json({ error: { code: "INVALID_CREDENTIALS", message: "Email or password is incorrect" } });
-  const refresh = await issueRefresh(user.id); setRefreshCookie(res, refresh.token);
-  res.json({ accessToken: accessToken(user), user: { id: user.id, email: user.email, role: user.role } });
-}));
-app.post("/api/v1/auth/refresh", route(async (req, res) => {
-  const old = req.cookies?.refreshToken;
-  if (!old) return res.status(401).json({ error: { code: "UNAUTHENTICATED", message: "Refresh token required" } });
-  try {
-    const claims = jwt.verify(old, refreshSecret) as jwt.JwtPayload;
-    const stored = await prisma.refreshToken.findUnique({ where: { tokenHash: hash(old) } });
-    if (!stored || stored.revokedAt || stored.expiresAt <= new Date()) throw new Error("invalid token");
-    const replacementToken = newRefreshToken(stored.userId); const decoded = jwt.decode(replacementToken) as jwt.JwtPayload;
-    await prisma.$transaction(async tx => { const next = await tx.refreshToken.create({ data: { tokenHash: hash(replacementToken), userId: stored.userId, expiresAt: new Date((decoded.exp ?? 0) * 1000) } }); const revoked = await tx.refreshToken.updateMany({ where: { id: stored.id, revokedAt: null, expiresAt: { gt: new Date() } }, data: { revokedAt: new Date(), replacedById: next.id } }); if (!revoked.count) throw new Error("REFRESH_REPLAY"); });
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: claims.sub as string } });
-    setRefreshCookie(res, replacementToken); return res.json({ accessToken: accessToken(user), user: { id: user.id, email: user.email, role: user.role } });
-  } catch { return res.status(401).json({ error: { code: "TOKEN_INVALID", message: "Refresh token is invalid" } }); }
-}));
-app.post("/api/v1/auth/logout", authenticate, route(async (req, res) => { const t = req.cookies?.refreshToken; if (t) await prisma.refreshToken.updateMany({ where: { tokenHash: hash(t), userId: req.principal!.sub, revokedAt: null }, data: { revokedAt: new Date() } }); res.clearCookie("refreshToken", { httpOnly: true, sameSite: "strict", path: "/api/v1/auth" }); res.status(204).end(); }));
+registerAuthRoutes(app);
+registerShipmentsRoutes(app);
+registerFleetRoutes(app);
+registerTrackingRoutes(app);
+registerWarehouseRoutes(app);
+registerIntegrationsRoutes(app);
 
-const shipmentAccess = async (p: Principal, id: string, allowCustomer = true) => {
-  if (["DISPATCHER", "FLEET_ADMIN"].includes(p.role)) return prisma.shipment.findUnique({ where: { id } });
-  if (p.role === "CUSTOMER" && allowCustomer) return prisma.shipment.findFirst({ where: { id, customerId: p.sub } });
-  if (p.role === "DRIVER") return prisma.shipment.findFirst({ where: { id, assignments: { some: { driverId: p.sub, active: true } } } });
-  if (p.role === "WAREHOUSE_OPERATOR" && p.warehouseId) return prisma.shipment.findFirst({ where: { id, warehouseId: p.warehouseId, status: { in: ["CREATED", "READY"] } } });
-  return null;
-};
-const statuses: ShipmentStatus[] = ["CREATED", "READY", "IN_TRANSIT", "DELAYED", "DELIVERED", "CANCELLED"];
-const transitions: Record<ShipmentStatus, ShipmentStatus[]> = { CREATED: ["READY", "CANCELLED"], READY: ["IN_TRANSIT", "CANCELLED"], IN_TRANSIT: ["DELAYED", "DELIVERED", "CANCELLED"], DELAYED: ["IN_TRANSIT", "DELIVERED", "CANCELLED"], DELIVERED: [], CANCELLED: [] };
-const enqueueNotification = async (id: string) => queue.add("notification.send", { notificationId: id }, { jobId: `notification-${id}`, attempts: 5, backoff: { type: "exponential", delay: 1000 } });
-const createNotification = async (tx: Prisma.TransactionClient, input: { shipmentId?: string; recipient: string; template: string; payload: Prisma.InputJsonValue; key: string }) => tx.notification.upsert({ where: { idempotencyKey: input.key }, update: {}, create: { shipmentId: input.shipmentId, recipient: input.recipient, template: input.template, payload: input.payload, idempotencyKey: input.key } });
-
-app.get("/api/v1/shipments", authenticate, route(async (req, res) => {
-  const p = req.principal!; const q = z.object({ status: z.enum(statuses as [ShipmentStatus, ...ShipmentStatus[]]).optional(), cursor: z.string().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).safeParse(req.query);
-  if (!q.success) return res.status(400).json({ error: { code: "INVALID_QUERY", message: "Invalid filter or pagination" } });
-  const where: Prisma.ShipmentWhereInput = { ...(q.data.status ? { status: q.data.status } : {}), ...(p.role === "CUSTOMER" ? { customerId: p.sub } : {}), ...(p.role === "DRIVER" ? { assignments: { some: { driverId: p.sub, active: true } } } : {}), ...(p.role === "WAREHOUSE_OPERATOR" ? { warehouseId: p.warehouseId, status: { in: ["CREATED", "READY"] } } : {}) };
-  const data = await prisma.shipment.findMany({ where, include: { stops: { orderBy: { sequence: "asc" } }, assignments: ["CUSTOMER", "WAREHOUSE_OPERATOR"].includes(p.role) ? false : { where: { active: true }, include: { driver: { select: { id: true, email: true } }, vehicle: true } }, gpsProjection: ["DISPATCHER", "DRIVER", "FLEET_ADMIN"].includes(p.role) }, orderBy: { createdAt: "desc" }, take: q.data.limit, ...(q.data.cursor ? { cursor: { id: q.data.cursor }, skip: 1 } : {}) });
-  res.json({ data, nextCursor: data.length === q.data.limit ? data[data.length - 1]?.id : null });
-}));
-app.get("/api/v1/shipments/:id", authenticate, route(async (req, res) => { const s = await shipmentAccess(req.principal!, req.params.id); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); res.json({ data: await prisma.shipment.findUnique({ where: { id: s.id }, include: { stops: { orderBy: { sequence: "asc" } }, ...(req.principal!.role === "CUSTOMER" ? {} : { assignments: { where: { active: true }, include: { vehicle: true, driver: { select: { id: true, email: true } } } }, gpsProjection: true }) } }) }); }));
-app.get("/api/v1/shipments/:id/stops", authenticate, route(async (req, res) => { const s = await shipmentAccess(req.principal!, req.params.id); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); res.json({ data: await prisma.stop.findMany({ where: { shipmentId: s.id }, orderBy: { sequence: "asc" } }) }); }));
-app.post("/api/v1/shipments/:id/stops", authenticate, allow("DISPATCHER"), route(async (req, res) => { const p = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), windowStart: z.string().datetime().optional(), windowEnd: z.string().datetime().optional() }).safeParse(req.body); if (!p.success || p.data.windowStart && p.data.windowEnd && p.data.windowStart > p.data.windowEnd) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Stop coordinates or delivery window are invalid" } }); const s = await prisma.shipment.findFirst({ where: { id: req.params.id, status: { in: ["CREATED", "READY"] } } }); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND_OR_LOCKED", message: "Shipment not found or route locked" } }); const sequence = await prisma.stop.count({ where: { shipmentId: s.id } }); const stop = await prisma.stop.create({ data: { shipmentId: s.id, sequence, latitude: p.data.latitude, longitude: p.data.longitude, windowStart: p.data.windowStart ? new Date(p.data.windowStart) : null, windowEnd: p.data.windowEnd ? new Date(p.data.windowEnd) : null } }); res.status(201).json({ data: stop }); }));
-app.post("/api/v1/shipments", authenticate, allow("DISPATCHER"), route(async (req, res) => {
-  const p = z.object({ reference: z.string().min(3).max(40), customerId: z.string(), warehouseId: z.string().optional(), weightKg: z.number().positive().max(100000), dueAt: z.string().datetime().optional(), stops: z.array(z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), windowStart: z.string().datetime().optional(), windowEnd: z.string().datetime().optional() })).min(1).max(100) }).safeParse(req.body);
-  if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Shipment details are invalid" } });
-  const customer = await prisma.user.findFirst({ where: { id: p.data.customerId, role: "CUSTOMER", active: true } }); if (!customer) return res.status(400).json({ error: { code: "INVALID_CUSTOMER", message: "Customer account is invalid" } });
-  try { const data = await prisma.$transaction(async tx => { const s = await tx.shipment.create({ data: { reference: p.data.reference, customerId: customer.id, warehouseId: p.data.warehouseId, weightKg: p.data.weightKg, dueAt: p.data.dueAt ? new Date(p.data.dueAt) : undefined, stops: { create: p.data.stops.map((v, sequence) => ({ sequence, latitude: v.latitude, longitude: v.longitude, windowStart: v.windowStart ? new Date(v.windowStart) : null, windowEnd: v.windowEnd ? new Date(v.windowEnd) : null })) } } }); await tx.statusTransition.create({ data: { shipmentId: s.id, toStatus: "CREATED", actorId: req.principal!.sub, idempotencyKey: `shipment-created:${s.id}` } }); return s; }); res.status(201).json({ data }); }
-  catch (e) { if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return res.status(409).json({ error: { code: "REFERENCE_EXISTS", message: "Shipment reference already exists" } }); throw e; }
-}));
-app.patch("/api/v1/shipments/:id", authenticate, allow("DISPATCHER"), route(async (req, res) => { const p = z.object({ dueAt: z.string().datetime().nullable().optional() }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Shipment update is invalid" } }); const updated = await prisma.shipment.updateMany({ where: { id: req.params.id, status: { in: ["CREATED", "READY"] } }, data: { dueAt: p.data.dueAt === null ? null : p.data.dueAt ? new Date(p.data.dueAt) : undefined } }); if (!updated.count) return res.status(404).json({ error: { code: "NOT_FOUND_OR_LOCKED", message: "Shipment missing or no longer editable" } }); res.json({ data: await prisma.shipment.findUnique({ where: { id: req.params.id }, include: { stops: true } }) }); }));
-
-// Driver/fleet directory and vehicle operations.
-app.get("/api/v1/drivers", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (_req, res) => res.json({ data: await prisma.user.findMany({ where: { role: "DRIVER" }, select: { id: true, email: true, active: true, createdAt: true } }) })));
-app.post("/api/v1/drivers", authenticate, allow("FLEET_ADMIN"), route(async (req, res) => { const p = z.object({ email: z.string().email(), password: z.string().min(12) }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Driver details are invalid" } }); const u = await prisma.user.create({ data: { email: p.data.email.toLowerCase(), passwordHash: await bcrypt.hash(p.data.password, 12), role: "DRIVER" }, select: { id: true, email: true, role: true, active: true } }); res.status(201).json({ data: u }); }));
-app.get("/api/v1/vehicles", authenticate, allow("DISPATCHER", "FLEET_ADMIN", "WAREHOUSE_OPERATOR"), route(async (_req, res) => res.json({ data: await prisma.vehicle.findMany({ include: { assignments: { where: { active: true } } }, orderBy: { registration: "asc" } }) })));
-app.post("/api/v1/vehicles", authenticate, allow("FLEET_ADMIN"), route(async (req, res) => { const p = z.object({ registration: z.string().min(2).max(24), capacityKg: z.number().positive().max(100000), active: z.boolean().optional() }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Vehicle details are invalid" } }); const v = await prisma.vehicle.create({ data: p.data }); res.status(201).json({ data: v }); }));
-app.patch("/api/v1/vehicles/:id", authenticate, allow("FLEET_ADMIN"), route(async (req, res) => { const p = z.object({ capacityKg: z.number().positive().max(100000).optional(), active: z.boolean().optional() }).safeParse(req.body); if (!p.success || !Object.keys(p.data ?? {}).length) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Vehicle update is invalid" } }); const v = await prisma.vehicle.update({ where: { id: req.params.id }, data: p.data }); res.json({ data: v }); }));
-app.get("/api/v1/assignments", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (_req, res) => res.json({ data: await prisma.assignment.findMany({ where: { active: true }, include: { shipment: true, driver: { select: { id: true, email: true } }, vehicle: true }, orderBy: { assignedAt: "desc" }, take: 100 }) })));
-
-// Atomic assignment: serializable transaction + partial unique indexes protect races.
-app.post("/api/v1/shipments/:id/assign", authenticate, allow("DISPATCHER"), route(async (req, res) => {
-  const p = z.object({ driverId: z.string(), vehicleId: z.string(), idempotencyKey: z.string().min(8).max(100) }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Assignment details are invalid" } });
-  const preview = await prisma.shipment.findUnique({ where: { id: req.params.id }, include: { stops: { orderBy: { sequence: "asc" } } } }); const previewVehicle = await prisma.vehicle.findUnique({ where: { id: p.data.vehicleId } });
-  if (!preview || !previewVehicle) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment or vehicle not found" } });
-  if (!preview.stops.length || previewVehicle.capacityKg < preview.weightKg) return res.status(409).json({ error: { code: "ASSIGNMENT_INFEASIBLE", message: "Vehicle capacity or route stops are infeasible" } });
-  try { const feasibility = await serviceCall(process.env.ROUTE_SERVICE_URL ?? "http://routes:8011", "/v1/optimize", { origin_lat: preview.stops[0].latitude, origin_lon: preview.stops[0].longitude, capacity_kg: previewVehicle.capacityKg, average_speed_kmh: 35, start_at: new Date().toISOString(), stops: preview.stops.map(stop => ({ id: stop.id, latitude: stop.latitude, longitude: stop.longitude, weight_kg: preview.weightKg / preview.stops.length, window_start: stop.windowStart?.toISOString(), window_end: stop.windowEnd?.toISOString() })) }); if (Array.isArray(feasibility.infeasible) && feasibility.infeasible.length) return res.status(409).json({ error: { code: "DELIVERY_WINDOW_INFEASIBLE", message: "Route cannot satisfy all delivery windows and vehicle capacity" } }); } catch { return res.status(503).json({ error: { code: "ROUTE_UNAVAILABLE", message: "Route feasibility service is temporarily unavailable" } }); }
-  try { const result = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT id FROM "Shipment" WHERE id=${req.params.id} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id=${p.data.driverId} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM "Vehicle" WHERE id=${p.data.vehicleId} FOR UPDATE`;
-    const existing = await tx.statusTransition.findUnique({ where: { idempotencyKey: p.data.idempotencyKey } }); if (existing) { const prior = await tx.assignment.findFirstOrThrow({ where: { shipmentId: req.params.id, active: true } }); if (prior.driverId !== p.data.driverId || prior.vehicleId !== p.data.vehicleId) throw new Error("IDEMPOTENCY_CONFLICT"); return { assignment: prior, notificationId: null as string | null }; }
-    const s = await tx.shipment.findUniqueOrThrow({ where: { id: req.params.id }, include: { stops: { orderBy: { sequence: "asc" } } } });
-    const [driver, vehicle] = await Promise.all([tx.user.findUniqueOrThrow({ where: { id: p.data.driverId } }), tx.vehicle.findUniqueOrThrow({ where: { id: p.data.vehicleId } })]);
-    if (!["CREATED", "READY"].includes(s.status) || driver.role !== "DRIVER" || !driver.active || !vehicle.active || vehicle.capacityKg < s.weightKg) throw new Error("INFEASIBLE");
-    if (s.stops.some(x => x.windowStart && x.windowEnd && x.windowStart > x.windowEnd)) throw new Error("WINDOW");
-    const busy = await tx.assignment.count({ where: { active: true, OR: [{ driverId: driver.id }, { vehicleId: vehicle.id }] } }); if (busy) throw new Error("BUSY");
-    const a = await tx.assignment.create({ data: { shipmentId: s.id, driverId: driver.id, vehicleId: vehicle.id } });
-    await tx.shipment.update({ where: { id: s.id }, data: { status: "READY" } });
-    await tx.statusTransition.create({ data: { shipmentId: s.id, fromStatus: s.status, toStatus: "READY", actorId: req.principal!.sub, idempotencyKey: p.data.idempotencyKey } });
-    const n = await createNotification(tx, { shipmentId: s.id, recipient: (await tx.user.findUniqueOrThrow({ where: { id: s.customerId } })).email, template: "shipment.assigned", payload: { shipmentReference: s.reference }, key: `assigned:${s.id}:${a.id}` });
-    return { assignment: a, notificationId: n.id as string | null };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    await queue.add("shipment.assigned", { assignmentId: result.assignment.id }, { jobId: `assignment-${result.assignment.id}`, attempts: 5, backoff: { type: "exponential", delay: 1000 } });
-    if (result.notificationId) await enqueueNotification(result.notificationId);
-    return res.status(201).json({ data: result.assignment });
-  } catch (e) { if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2002" || e.code === "P2034")) return res.status(409).json({ error: { code: "ASSIGNMENT_CONFLICT", message: "Driver, vehicle, or shipment was concurrently assigned" } }); if (e instanceof Error && ["INFEASIBLE", "WINDOW", "BUSY"].includes(e.message)) return res.status(409).json({ error: { code: "ASSIGNMENT_INFEASIBLE", message: "Capacity, delivery window, availability, or shipment state prevents assignment" } }); throw e; }
-}));
-
-app.post("/api/v1/shipments/:id/status", authenticate, route(async (req, res) => {
-  const p = req.principal!; const input = z.object({ status: z.enum(["READY", "IN_TRANSIT", "DELIVERED", "CANCELLED"]), idempotencyKey: z.string().min(8).max(100) }).safeParse(req.body); if (!input.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Status update is invalid" } });
-  if (p.role !== "DISPATCHER" && !(p.role === "DRIVER" && ["IN_TRANSIT", "DELIVERED"].includes(input.data.status)) && !(p.role === "WAREHOUSE_OPERATOR" && input.data.status === "READY")) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Status update not permitted" } });
-  try { const n = await prisma.$transaction(async tx => { await tx.$queryRaw`SELECT id FROM "Shipment" WHERE id=${req.params.id} FOR UPDATE`; const s = await tx.shipment.findFirst({ where: { id: req.params.id, ...(p.role === "DRIVER" ? { assignments: { some: { driverId: p.sub, active: true } } } : {}) } }); if (!s) throw new Error("NOT_FOUND"); if (!transitions[s.status].includes(input.data.status)) throw new Error("STATE"); if (input.data.status === "DELIVERED" && !await tx.proofOfDelivery.findFirst({ where: { shipmentId: s.id } })) throw new Error("PROOF_REQUIRED"); const changed = await tx.shipment.updateMany({ where: { id: s.id, status: s.status }, data: { status: input.data.status } }); if (!changed.count) throw new Error("RACE"); await tx.statusTransition.create({ data: { shipmentId: s.id, fromStatus: s.status, toStatus: input.data.status, actorId: p.sub, idempotencyKey: input.data.idempotencyKey } }); if (input.data.status === "DELIVERED") await tx.assignment.updateMany({ where: { shipmentId: s.id, active: true }, data: { active: false } }); return { shipmentId: s.id, status: input.data.status, customerId: s.customerId, reference: s.reference }; });
-    const customer = await prisma.user.findUniqueOrThrow({ where: { id: n.customerId } }); const row = await prisma.notification.create({ data: { shipmentId: n.shipmentId, recipient: customer.email, template: `shipment.${n.status.toLowerCase()}`, payload: { reference: n.reference, status: n.status }, idempotencyKey: `status:${n.shipmentId}:${n.status}` } }); await enqueueNotification(row.id); res.json({ data: { id: n.shipmentId, status: n.status } });
-  } catch (e) { if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return res.status(200).json({ data: { id: req.params.id, duplicate: true } }); if (e instanceof Error && e.message === "NOT_FOUND") return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); if (e instanceof Error && e.message === "PROOF_REQUIRED") return res.status(409).json({ error: { code: "PROOF_REQUIRED", message: "Record proof of delivery before completing the shipment" } }); return res.status(409).json({ error: { code: "TRANSITION_REJECTED", message: "Shipment transition rejected" } }); }
-}));
-
-// Route optimization and bounded authenticated service calls.
-const serviceCall = async (base: string, endpoint: string, body: unknown, timeoutMs = onVercel ? 15000 : 2500) => { const abort = new AbortController(); const timer = setTimeout(() => abort.abort(), timeoutMs); try { const response = await fetch(`${base}${endpoint}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${serviceToken}` }, body: JSON.stringify(body), signal: abort.signal }); if (!response.ok) throw new Error(`provider_http_${response.status}`); return await response.json() as Record<string, unknown>; } finally { clearTimeout(timer); } };
-app.post("/api/v1/routes/optimize", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (req, res) => {
-  const p = z.object({ shipmentId: z.string(), vehicleId: z.string(), originLat: z.number().min(-90).max(90), originLon: z.number().min(-180).max(180), averageSpeedKmh: z.number().positive().max(150).optional(), startAt: z.string().datetime().optional() }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Route request is invalid" } });
-  const s = await prisma.shipment.findUnique({ where: { id: p.data.shipmentId }, include: { stops: { orderBy: { sequence: "asc" } } } }); const v = await prisma.vehicle.findUnique({ where: { id: p.data.vehicleId } }); if (!s || !v) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment or vehicle not found" } });
-  try { const result = await serviceCall(process.env.ROUTE_SERVICE_URL ?? "http://routes:8011", "/v1/optimize", { origin_lat: p.data.originLat, origin_lon: p.data.originLon, capacity_kg: v.capacityKg, average_speed_kmh: p.data.averageSpeedKmh ?? 35, start_at: p.data.startAt ?? new Date().toISOString(), stops: s.stops.map(x => ({ id: x.id, latitude: x.latitude, longitude: x.longitude, weight_kg: s.weightKg / s.stops.length, window_start: x.windowStart?.toISOString(), window_end: x.windowEnd?.toISOString() })) }); if (Array.isArray(result.infeasible) && result.infeasible.length) return res.status(409).json({ error: { code: "ROUTE_INFEASIBLE", message: "Route violates delivery windows or capacity", infeasible: result.infeasible } }); const plan = await prisma.routePlan.create({ data: { shipmentId: s.id, vehicleId: v.id, createdById: req.principal!.sub, payload: result as Prisma.InputJsonValue, distanceKm: Number(result.distance_km), estimatedMinutes: Number(result.estimated_minutes) } }); res.json({ data: { ...plan, route: result } }); } catch { res.status(503).json({ error: { code: "ROUTE_UNAVAILABLE", message: "Route optimization service is temporarily unavailable" } }); }
-}));
-app.get("/api/v1/shipments/:id/routes", authenticate, route(async (req, res) => { const s = await shipmentAccess(req.principal!, req.params.id); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); res.json({ data: await prisma.routePlan.findMany({ where: { shipmentId: s.id }, orderBy: { createdAt: "desc" }, take: 20 }) }); }));
-
-// Append-only GPS ingest, idempotent replay detection and monotonic projection.
-app.post("/api/v1/tracking/events", authenticate, route(async (req, res) => {
-  const p = req.principal!; const x = z.object({ deviceId: z.string().min(1).max(100), eventId: z.string().min(1).max(100), shipmentId: z.string(), latitude: z.number().finite().min(-90).max(90), longitude: z.number().finite().min(-180).max(180), occurredAt: z.string().datetime().refine(v => new Date(v).getTime() <= Date.now() + 300_000) }).safeParse(req.body); if (!x.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "GPS event is invalid or too far in the future" } });
-  if (!(p.role === "DISPATCHER" || p.role === "FLEET_ADMIN" || p.role === "DRIVER" && await prisma.assignment.findFirst({ where: { shipmentId: x.data.shipmentId, driverId: p.sub, active: true } }))) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } });
-  try { await serviceCall(process.env.TRACKING_SERVICE_URL ?? "http://tracking:8010", "/v1/events/validate", { device_id: x.data.deviceId, event_id: x.data.eventId, shipment_id: x.data.shipmentId, latitude: x.data.latitude, longitude: x.data.longitude, occurred_at: x.data.occurredAt }); } catch { return res.status(503).json({ error: { code: "TRACKING_UNAVAILABLE", message: "Tracking validation is temporarily unavailable" } }); }
-  try { const received = new Date(); const occurredAt = new Date(x.data.occurredAt); const result = await prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT id FROM "Shipment" WHERE id=${x.data.shipmentId} FOR UPDATE`;
-    const existing = await tx.gpsEvent.findUnique({ where: { deviceId_eventId: { deviceId: x.data.deviceId, eventId: x.data.eventId } } });
-    if (existing) { const same = existing.shipmentId === x.data.shipmentId && existing.latitude === x.data.latitude && existing.longitude === x.data.longitude && existing.occurredAt.getTime() === occurredAt.getTime(); if (!same) throw new Error("DUPLICATE_CONFLICT"); return { event: existing, duplicate: true, projected: false }; }
-    const event = await tx.gpsEvent.create({ data: { deviceId: x.data.deviceId, eventId: x.data.eventId, shipmentId: x.data.shipmentId, latitude: x.data.latitude, longitude: x.data.longitude, occurredAt, receivedAt: received } });
-    const current = await tx.gpsProjection.findUnique({ where: { shipmentId: event.shipmentId } }); const currentEvent = current ? await tx.gpsEvent.findUnique({ where: { id: current.eventId } }) : null; const newer = !current || occurredAt > current.occurredAt || occurredAt.getTime() === current.occurredAt.getTime() && event.eventId.localeCompare(currentEvent?.eventId ?? "") > 0;
-    if (newer) await tx.gpsProjection.upsert({ where: { shipmentId: event.shipmentId }, update: { eventId: event.id, latitude: event.latitude, longitude: event.longitude, occurredAt }, create: { shipmentId: event.shipmentId, eventId: event.id, latitude: event.latitude, longitude: event.longitude, occurredAt } });
-    return { event, duplicate: false, projected: newer };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    if (!result.duplicate) await queue.add("tracking.received", { eventId: result.event.id }, { jobId: `gps-${result.event.id}`, attempts: 5, backoff: { type: "exponential", delay: 1000 } }); res.status(result.duplicate ? 200 : 201).json({ data: { id: result.event.id, duplicate: result.duplicate, projected: result.projected } });
-  } catch (e) { if (e instanceof Error && e.message === "DUPLICATE_CONFLICT") return res.status(409).json({ error: { code: "DUPLICATE_CONFLICT", message: "Event id was already used with a different payload" } }); if (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2002" || e.code === "P2034")) return res.status(409).json({ error: { code: "GPS_CONFLICT", message: "Concurrent GPS ingest conflict; retry with same idempotency key" } }); throw e; }
-}));
-app.get("/api/v1/shipments/:id/location", authenticate, route(async (req, res) => { const p = req.principal!; const s = await shipmentAccess(p, req.params.id); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); const latest = await prisma.gpsProjection.findUnique({ where: { shipmentId: s.id } }); if (p.role === "CUSTOMER" || p.role === "DRIVER") return res.json({ data: latest }); if (!["DISPATCHER", "FLEET_ADMIN"].includes(p.role)) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Location access denied" } }); res.json({ data: latest }); }));
-app.get("/api/v1/shipments/:id/location/history", authenticate, route(async (req, res) => { const p = req.principal!; const assignedDriver = p.role === "DRIVER" && !!await prisma.assignment.findFirst({ where: { shipmentId: req.params.id, driverId: p.sub, active: true } }); if (!["DISPATCHER", "FLEET_ADMIN"].includes(p.role) && !assignedDriver) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Location history is restricted" } }); const s = await prisma.shipment.findUnique({ where: { id: req.params.id } }); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); res.json({ data: await prisma.gpsEvent.findMany({ where: { shipmentId: s.id }, orderBy: [{ occurredAt: "desc" }, { eventId: "desc" }], take: 500 }) }); }));
-app.get("/api/v1/shipments/:id/eta", authenticate, route(async (req, res) => { const s = await shipmentAccess(req.principal!, req.params.id); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); const [position, stops] = await Promise.all([prisma.gpsProjection.findUnique({ where: { shipmentId: s.id } }), prisma.stop.findMany({ where: { shipmentId: s.id }, orderBy: { sequence: "asc" } })]); if (!position || !stops.length) return res.status(409).json({ error: { code: "POSITION_UNAVAILABLE", message: "Current position or route is unavailable" } }); try { const data = await serviceCall(process.env.TRACKING_SERVICE_URL ?? "http://tracking:8010", "/v1/eta", { origin_lat: position.latitude, origin_lon: position.longitude, destination_lat: stops.at(-1)!.latitude, destination_lon: stops.at(-1)!.longitude, average_speed_kmh: 35 }); res.json({ data }); } catch { res.status(503).json({ error: { code: "ETA_UNAVAILABLE", message: "ETA service is temporarily unavailable" } }); } }));
-app.get("/api/v1/analytics/fleet", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (_req, res) => { const [counts, vehicles, drivers, positions] = await Promise.all([prisma.shipment.groupBy({ by: ["status"], _count: { _all: true } }), prisma.vehicle.count({ where: { active: true } }), prisma.user.count({ where: { role: "DRIVER", active: true } }), prisma.gpsProjection.count()]); res.json({ data: { shipmentCounts: counts.map(x => ({ status: x.status, count: x._count._all })), activeVehicles: vehicles, activeDrivers: drivers, trackedShipments: positions } }); }));
-
-// Warehouse receiving and ordered handling actions.
-app.get("/api/v1/warehouses", authenticate, allow("DISPATCHER", "WAREHOUSE_OPERATOR", "FLEET_ADMIN"), route(async (_req, res) => res.json({ data: await prisma.warehouse.findMany({ where: { active: true }, orderBy: { code: "asc" } }) })));
-app.post("/api/v1/warehouses", authenticate, allow("FLEET_ADMIN"), route(async (req, res) => { const p = z.object({ code: z.string().min(2).max(20), name: z.string().min(2).max(100) }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Warehouse details are invalid" } }); res.status(201).json({ data: await prisma.warehouse.create({ data: p.data }) }); }));
-app.post("/api/v1/warehouse/events", authenticate, allow("WAREHOUSE_OPERATOR"), route(async (req, res) => { const p = z.object({ shipmentId: z.string(), warehouseId: z.string(), action: z.enum(["RECEIVED", "PICKED", "PACKED", "RELEASED"]), idempotencyKey: z.string().min(8) }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Warehouse event is invalid" } }); if (p.data.warehouseId !== req.principal!.warehouseId) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Warehouse assignment mismatch" } }); const order = ["RECEIVED", "PICKED", "PACKED", "RELEASED"]; try { const row = await prisma.$transaction(async tx => { await tx.$queryRaw`SELECT id FROM "Shipment" WHERE id=${p.data.shipmentId} FOR UPDATE`; const s = await tx.shipment.findFirst({ where: { id: p.data.shipmentId, warehouseId: p.data.warehouseId } }); if (!s) throw new Error("NOT_FOUND"); const last = await tx.warehouseEvent.findFirst({ where: { shipmentId: p.data.shipmentId }, orderBy: { occurredAt: "desc" } }); if (order.indexOf(p.data.action) !== order.indexOf(last?.action ?? "RECEIVED") + (last ? 1 : 0)) throw new Error("ORDER"); const event = await tx.warehouseEvent.create({ data: { ...p.data, actorId: req.principal!.sub } }); if (p.data.action === "RELEASED" && s.status === "CREATED") { await tx.shipment.update({ where: { id: s.id }, data: { status: "READY" } }); await tx.statusTransition.create({ data: { shipmentId: s.id, fromStatus: "CREATED", toStatus: "READY", actorId: req.principal!.sub, idempotencyKey: `warehouse-release:${p.data.idempotencyKey}` } }); } return event; }); res.status(201).json({ data: row }); } catch { res.status(409).json({ error: { code: "WAREHOUSE_SEQUENCE", message: "Warehouse event is duplicate, out of sequence, or outside operator scope" } }); } }));
-
-// Maintenance and bounded, private proof-of-delivery persistence in PostgreSQL.
-app.get("/api/v1/maintenance", authenticate, allow("FLEET_ADMIN", "DISPATCHER"), route(async (_req, res) => res.json({ data: await prisma.maintenance.findMany({ include: { vehicle: true }, orderBy: { createdAt: "desc" }, take: 100 }) })));
-app.post("/api/v1/maintenance", authenticate, allow("FLEET_ADMIN"), route(async (req, res) => { const p = z.object({ vehicleId: z.string(), shipmentId: z.string().optional(), description: z.string().min(3).max(500), dueAt: z.string().datetime().optional() }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Maintenance request is invalid" } }); const row = await prisma.maintenance.create({ data: { ...p.data, dueAt: p.data.dueAt ? new Date(p.data.dueAt) : undefined } }); res.status(201).json({ data: row }); }));
-app.patch("/api/v1/maintenance/:id/complete", authenticate, allow("FLEET_ADMIN"), route(async (req, res) => { const row = await prisma.maintenance.update({ where: { id: req.params.id }, data: { completedAt: new Date() } }); res.json({ data: row }); }));
-app.post("/api/v1/shipments/:id/proof", authenticate, route(async (req, res) => { const p = req.principal!; if (!["DRIVER", "DISPATCHER"].includes(p.role)) return res.status(403).json({ error: { code: "FORBIDDEN", message: "Proof upload not permitted" } }); const s = await shipmentAccess(p, req.params.id, false); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); const input = z.object({ contentType: z.enum(["image/jpeg", "image/png", "application/pdf"]), fileName: z.string().min(1).max(120), dataBase64: z.string().min(1).max(1_400_000) }).safeParse(req.body); if (!input.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Proof must be a supported image or PDF under 1 MB" } }); if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.data.dataBase64)) return res.status(400).json({ error: { code: "INVALID_FILE", message: "Proof file encoding is invalid" } }); const data = Buffer.from(input.data.dataBase64, "base64"); if (!data.length || data.length > 1_000_000) return res.status(413).json({ error: { code: "FILE_TOO_LARGE", message: "Proof file exceeds 1 MB" } }); const proof = await prisma.proofOfDelivery.create({ data: { shipmentId: s.id, uploadedById: p.sub, storageKey: crypto.randomUUID(), contentType: input.data.contentType, sizeBytes: data.length, contentBase64: data.toString("base64") } }); res.status(201).json({ data: { id: proof.id, contentType: proof.contentType, sizeBytes: proof.sizeBytes, createdAt: proof.createdAt } }); }));
-app.get("/api/v1/shipments/:id/proof", authenticate, route(async (req, res) => { const s = await shipmentAccess(req.principal!, req.params.id); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); const proof = await prisma.proofOfDelivery.findFirst({ where: { shipmentId: s.id }, orderBy: { createdAt: "desc" } }); if (!proof) return res.status(404).json({ error: { code: "NO_PROOF", message: "No proof of delivery recorded" } }); res.json({ data: { contentType: proof.contentType, sizeBytes: proof.sizeBytes, dataBase64: proof.contentBase64, createdAt: proof.createdAt } }); }));
-
-// Free deterministic local adapters. Failure simulation is explicit via env vars.
-const places: Record<string, [number, number]> = { bengaluru: [12.9716, 77.5946], mumbai: [19.076, 72.8777], delhi: [28.6139, 77.209], chennai: [13.0827, 80.2707], hyderabad: [17.385, 78.4867] };
-app.post("/api/v1/integrations/geocode", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (req, res) => { const p = z.object({ query: z.string().min(2).max(100) }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Place query is required" } }); if (process.env.MOCK_GEOCODING_FAIL === "true") return res.status(503).json({ error: { code: "PROVIDER_UNAVAILABLE", message: "Local geocoding simulation is configured to fail" } }); const coords = places[p.data.query.trim().toLowerCase()]; if (!coords) return res.status(404).json({ error: { code: "PLACE_NOT_FOUND", message: "Place is not in the offline mock catalog" } }); res.json({ data: { provider: "offline-place-catalog", query: p.data.query, latitude: coords[0], longitude: coords[1], simulated: true } }); }));
-app.post("/api/v1/shipments/:id/labels", authenticate, allow("DISPATCHER"), route(async (req, res) => { const s = await prisma.shipment.findUnique({ where: { id: req.params.id } }); if (!s) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment not found" } }); if (process.env.MOCK_LABEL_FAIL === "true") return res.status(503).json({ error: { code: "PROVIDER_UNAVAILABLE", message: "Shipping label simulation is configured to fail" } }); const row = await prisma.providerArtifact.create({ data: { shipmentId: s.id, provider: "local-label-mock", kind: "shipping-label", reference: `LBL-${crypto.randomUUID()}`, data: { reference: s.reference, simulated: true } } }); res.status(201).json({ data: row }); }));
-app.get("/api/v1/notifications", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (_req, res) => res.json({ data: await prisma.notification.findMany({ orderBy: { createdAt: "desc" }, take: 100, select: { id: true, shipmentId: true, recipient: true, template: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true } }) })));
-app.post("/api/v1/notifications/:id/retry", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (req, res) => { const row = await prisma.notification.update({ where: { id: req.params.id }, data: { status: "PENDING", attempts: 0, lastError: null } }); await queue.add("notification.send", { notificationId: row.id }, { jobId: `notification-${row.id}-retry-${Date.now()}`, attempts: 5, backoff: { type: "exponential", delay: 1000 } }); res.status(202).json({ data: { id: row.id, status: row.status } }); }));
-
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => { console.error(JSON.stringify({ level: "error", message: err instanceof Error ? err.message : "unexpected error" })); res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" } }); });
+app.use(errorHandler);
 export default app;
 if (!onVercel) {
   const server = app.listen(port, "0.0.0.0", () => console.log(JSON.stringify({ level: "info", message: "api listening", port })));
