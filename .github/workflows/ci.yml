@@ -3,7 +3,10 @@ on:
   push:
     branches: ["**"]
   pull_request:
-permissions:`r`n  contents: read`r`n  pull-requests: read`r`njobs:
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
   source-security:
     runs-on: ubuntu-latest
     steps:
