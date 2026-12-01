@@ -57,6 +57,8 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: route-sphere-ci-only-secret-not-for-deployments
       INTERNAL_SERVICE_TOKEN: routesphere-ci-internal-token
+      ROUTE_SERVICE_URL: http://127.0.0.1:8011
+      TRACKING_SERVICE_URL: http://127.0.0.1:8010
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -67,6 +69,8 @@ jobs:
       - run: npm run build
       - name: Prepare test database
         run: npm run db:migrate && npm run db:seed
+      - name: Start route and tracking services
+        run: docker compose up -d --build routes tracking
       - name: Start API and worker
         run: |
           node services/api/dist/server.js > /tmp/routesphere-api.log 2>&1 &
