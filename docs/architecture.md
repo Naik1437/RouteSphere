@@ -96,3 +96,7 @@ sequenceDiagram
 ```
 
 The dispatcher map is inline SVG rendered from shipment stop coordinates and the latest accepted GPS projections. It is a synthetic-coordinate overview, not a road-tile map or turn-by-turn navigation layer.
+
+## API module layout
+
+`services/api/src/server.ts` only composes the Express app: security middleware, request-id correlation, docs and webhook routers, health probes, the domain route modules and the error handler. Shared clients and fail-fast cloud configuration live in `context.ts`; request helpers (async wrapper, JWT authentication, role guard, resource-scoped shipment access, bounded service calls, `X-Request-Id`, Prisma error mapping to 404/409) live in `http.ts`. Domain routes are in `src/routes/`: `auth`, `shipments` (CRUD, stops, atomic assignment, lifecycle, proof of delivery), `fleet` (drivers, vehicles, maintenance, analytics), `tracking` (route optimization, GPS ingest/projection/history, ETA), `warehouse` and `integrations` (offline provider simulations, notification retry). Every error response carries `error.code`, `error.message` and `error.requestId`; the same id is returned in the `X-Request-Id` header and written to structured error logs.

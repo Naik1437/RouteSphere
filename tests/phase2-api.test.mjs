@@ -172,3 +172,18 @@ test("serves interactive Swagger UI and the parsed OpenAPI contract", async () =
   assert.equal(spec.openapi, "3.1.0");
   assert.ok(spec.paths["/api/v1/webhooks/{provider}"]);
 });
+
+test("missing and duplicate resources map to 404/409 with a correlated request id", async () => {
+  const fleet = (await login(emails.fleet)).accessToken;
+  const missing = await request("/api/v1/vehicles/does-not-exist", fleet, "PATCH", { active: false });
+  assert.equal(missing.status, 404); assert.equal(missing.data.error.code, "NOT_FOUND"); assert.ok(missing.data.error.requestId);
+  assert.equal((await request("/api/v1/maintenance/does-not-exist/complete", fleet, "PATCH")).status, 404);
+  const code = `T${Date.now().toString(36)}`.slice(0, 20);
+  assert.equal((await request("/api/v1/warehouses", fleet, "POST", { code, name: "Synthetic duplicate check" })).status, 201);
+  const dup = await request("/api/v1/warehouses", fleet, "POST", { code, name: "Synthetic duplicate check" });
+  assert.equal(dup.status, 409); assert.equal(dup.data.error.code, "ALREADY_EXISTS");
+  const echoed = await fetch(`${base}/health/live`, { headers: { "x-request-id": "audit-trace-12345" } });
+  assert.equal(echoed.headers.get("x-request-id"), "audit-trace-12345");
+  const generated = await fetch(`${base}/health/live`, { headers: { "x-request-id": "bad id with spaces" } });
+  assert.match(generated.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
+});

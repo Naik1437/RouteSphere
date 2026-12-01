@@ -6,7 +6,13 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 
 app = FastAPI(title="RouteSphere Tracking", version="0.1.0")
-SERVICE_TOKEN = os.getenv("INTERNAL_SERVICE_TOKEN", "local_service_token_change_me")
+def _require_service_token(value):
+    """Refuse to start on Vercel without a strong, non-default internal service token."""
+    if os.getenv("VERCEL") == "1" and (not value or len(value) < 32 or "change_me" in value or "local_only" in value):
+        raise RuntimeError("Required cloud configuration missing or unsafe: INTERNAL_SERVICE_TOKEN")
+    return value
+
+SERVICE_TOKEN = _require_service_token(os.getenv("INTERNAL_SERVICE_TOKEN", "local_service_token_change_me"))
 class PositionEvent(BaseModel):
     shipment_id: str = Field(min_length=1, max_length=100)
     device_id: str = Field(min_length=1, max_length=100)

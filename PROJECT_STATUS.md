@@ -23,6 +23,16 @@ Run from the reviewer workstation against https://routesphere-cloud.vercel.app o
 - Repair: CI `deploy` job (master only, after all checks; inert until the Vercel secrets exist) with a post-deploy smoke test; README deployment section corrected.
 - Still open: cloud backup evidence (`scripts/backup-cloud.ps1`, operator-run), PR #3 merge, Vercel secrets for automatic deployment, demo recording.
 
+## Implementation repair — 2026-12-01 (branch `repair/api-modules-hardening`)
+
+- API maintainability: `server.ts` (226 dense lines) was split into `context.ts`, `http.ts` and six domain modules under `services/api/src/routes/`, with the route code moved verbatim.
+- Defects fixed: missing records on vehicle PATCH, maintenance completion and notification retry used to return 500 and now return 404 `NOT_FOUND`; duplicate driver email or warehouse code used to return 500 and now returns 409 `ALREADY_EXISTS`; malformed JSON returns 400 `INVALID_JSON`.
+- Request correlation: every response now carries `X-Request-Id` (a safe inbound id is honoured), and error bodies and structured error logs include it.
+- Python routes/tracking now refuse to start on Vercel without a strong, non-default `INTERNAL_SERVICE_TOKEN`, matching the API's existing fail-fast. Regression tests added.
+- `scripts/verify-cloud-webhook.ps1`: operator-run hosted valid-signature webhook check; the secret is entered through a hidden prompt.
+- Verified locally against the rebuilt API container: integration 6/6 (5 in the full run plus the webhook test after configuring the local-only `WEBHOOK_HMAC_SECRET` in ignored `.env`), including the new 404/409/request-id regression; Playwright 5/5; routes pytest 7/7; tracking pytest 7/7; API type-check and workspace lint passed.
+- Not deployed: production still runs `2748abc` until an approved redeploy.
+
 ## Historical checkpoints (retained for traceability)
 
 Updated 2026-12-01. This record supersedes stale Phase 1 environment claims below in prior history; source assessment remains authoritative and acceptance is not claimed complete.

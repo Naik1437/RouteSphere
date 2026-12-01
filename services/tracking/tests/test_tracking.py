@@ -19,3 +19,14 @@ def test_eta_requires_service_auth():
 def test_gps_validator_rejects_far_future_clock_skew():
     r=client.post('/v1/events/validate',json={'shipment_id':'test','device_id':'device','event_id':'future','latitude':12,'longitude':77,'occurred_at':'2099-01-01T00:00:00Z'},headers=auth)
     assert r.status_code==422
+
+
+def test_cloud_start_rejects_missing_or_default_service_token():
+    import os, subprocess, sys
+    base = {k: v for k, v in os.environ.items() if k != "INTERNAL_SERVICE_TOKEN"}
+    for token in (None, "local_service_token_change_me", "short"):
+        env = dict(base, VERCEL="1", **({"INTERNAL_SERVICE_TOKEN": token} if token else {}))
+        result = subprocess.run([sys.executable, "-c", "import app.main"], env=env, capture_output=True, text=True)
+        assert result.returncode != 0 and "INTERNAL_SERVICE_TOKEN" in result.stderr
+    ok = dict(base, VERCEL="1", INTERNAL_SERVICE_TOKEN="x" * 40)
+    assert subprocess.run([sys.executable, "-c", "import app.main"], env=ok).returncode == 0

@@ -29,3 +29,5 @@ playwright-report/
 services/api/openapi.yaml
 services/api/cloud-swagger/
 apps/web/public/docs/
+.vercel
+.env*
