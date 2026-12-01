@@ -121,12 +121,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Require deployment secrets
         run: bash scripts/ci/check-deploy-secrets.sh
-      - name: Verify Vercel credentials
-        # The CLI reads VERCEL_TOKEN from the environment; the token never appears on a command line.
-        # Checks access to the target project (works for team-scoped tokens, unlike `whoami`).
-        run: npx --yes vercel@latest project inspect "$VERCEL_PROJECT_ID" --scope "$VERCEL_ORG_ID" > /dev/null || { echo "::error title=Invalid Vercel credentials::VERCEL_TOKEN cannot access the production project"; exit 1; }
       - name: Deploy to production
         id: deploy
+        # VERCEL_TOKEN is read from the environment (never on a command line). An invalid or
+        # unauthorized token makes `vercel deploy` exit non-zero before upload, failing this job.
+        # (A separate `whoami`/`--scope` preflight is not used: it needs user access that team-scoped tokens lack.)
         run: |
           set -o pipefail
           url=$(npx --yes vercel@latest deploy --prod --yes | tail -n 1)
