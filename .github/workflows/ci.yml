@@ -85,7 +85,7 @@ jobs:
         run: docker compose up -d --build routes tracking
       - name: Start API and worker
         run: |
-          node services/api/dist/server.js > /tmp/routesphere-api.log 2>&1 &
+          RATE_LIMIT_PER_MINUTE=2000 node services/api/dist/server.js > /tmp/routesphere-api.log 2>&1 &
           node services/worker/dist/index.js > /tmp/routesphere-worker.log 2>&1 &
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:4010/health/ready; then exit 0; fi

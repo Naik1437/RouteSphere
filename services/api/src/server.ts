@@ -22,7 +22,9 @@ app.use(createDocsRouter());
 app.use(express.json({ limit: "2mb", verify: (req, _res, buffer) => { (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
 app.use("/api/v1/webhooks", createWebhookRouter(prisma));
 app.use((req, _res, next) => { const h = req.header("cookie") ?? ""; req.cookies = Object.fromEntries(h.split(";").map(v => v.trim().split(/=(.*)/s, 2)).filter(v => v.length === 2).map(([k, v]) => [k, decodeURIComponent(v)])); next(); });
-app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
+// Per-IP limit; production uses the default 120/min. CI raises it only for its single-IP test client.
+const rateLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE) > 0 ? Number(process.env.RATE_LIMIT_PER_MINUTE) : 120;
+app.use(rateLimit({ windowMs: 60_000, limit: rateLimitPerMinute, standardHeaders: true, legacyHeaders: false }));
 app.get("/health/live", (_req, res) => res.json({ status: "ok" }));
 app.get("/health/ready", route(async (_req, res) => { await prisma.$queryRaw`SELECT 1`; await redis.ping(); res.json({ status: "ready" }); }));
 
