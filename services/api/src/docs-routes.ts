@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import helmet from "helmet";
-import { Router } from "express";
+import { Router, static as serveStatic } from "express";
 import swaggerUi from "swagger-ui-express";
 import { parse as parseYaml } from "yaml";
 
@@ -19,6 +19,7 @@ export function createDocsRouter() {
     fontSrc: ["'self'", "data:"],
     connectSrc: ["'self'"],
   } } }));
+  if (process.env.VERCEL === "1") router.use("/docs", serveStatic(path.join(process.cwd(), "cloud-swagger"), { index: false }));
   router.use("/docs", swaggerUi.serve, swaggerUi.setup(openapi));
   router.get("/openapi.json", (_req, res) => res.json(openapi));
   return router;

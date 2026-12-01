@@ -54,7 +54,7 @@ paths:
   /api/v1/routes/optimize:
     post: { summary: Call authenticated route service and persist feasible route plan, responses: { '200': { description: Persisted route plan }, '409': { description: Infeasible stops }, '503': { description: Route service unavailable } } }
   /api/v1/tracking/events:
-    post: { summary: Validate, deduplicate, append GPS event and advance projection monotonically, responses: { '201': { description: New event }, '200': { description: Exact duplicate }, '409': { description: Conflicting duplicate }, '503': { description: Tracking service unavailable } } }
+    post: { summary: "Validate, deduplicate, append GPS event and advance projection monotonically", responses: { '201': { description: New event }, '200': { description: Exact duplicate }, '409': { description: Conflicting duplicate }, '503': { description: Tracking service unavailable } } }
   /api/v1/shipments/{id}/location:
     get: { summary: Read current location when shipment is visible to role, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Latest projection only } } }
   /api/v1/shipments/{id}/location/history:
@@ -79,7 +79,7 @@ paths:
     get: { summary: List active warehouses, responses: { '200': { description: Warehouses } } }
     post: { summary: Create warehouse (fleet admin), responses: { '201': { description: Created } } }
   /api/v1/warehouse/events:
-    post: { summary: Record scoped, ordered warehouse action (warehouse operator), responses: { '201': { description: Recorded }, '409': { description: Invalid sequence } } }
+    post: { summary: "Record scoped, ordered warehouse action (warehouse operator)", responses: { '201': { description: Recorded }, '409': { description: Invalid sequence } } }
   /api/v1/shipments/{id}/proof:
     get: { summary: Read private POD for shipment owner/assigned driver/dispatcher, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Proof metadata and base64 bytes } } }
     post: { summary: Upload bounded private POD (assigned driver/dispatcher), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Stored }, '413': { description: Over 1 MB } } }
@@ -88,7 +88,7 @@ paths:
   /api/v1/notifications/{id}/retry:
     post: { summary: Requeue failed notification (dispatcher/fleet admin), responses: { '202': { description: Requeued } } }
   /api/v1/integrations/geocode:
-    post: { summary: Free offline geocoder for Bengaluru, Mumbai, Delhi, Chennai and Hyderabad, responses: { '200': { description: Simulated coordinates }, '503': { description: Failure simulation enabled } } }
+    post: { summary: "Free offline geocoder for Bengaluru, Mumbai, Delhi, Chennai and Hyderabad", responses: { '200': { description: Simulated coordinates }, '503': { description: Failure simulation enabled } } }
   /api/v1/shipments/{id}/labels:
     post: { summary: Generate persistent simulated shipping label, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Label artifact }, '503': { description: Failure simulation enabled } } }
 components:

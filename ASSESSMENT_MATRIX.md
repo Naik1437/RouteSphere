@@ -477,3 +477,8 @@ Implementation CI: https://github.com/Naik1437/RouteSphere/actions/runs/46581775
 | Public HTTPS, migrations/seed in cloud, cloud role tests, worker, backup and redeployment | **UNVERIFIED**; no cloud provisioning or public URL. |
 
 No score or acceptance credit is asserted for public deployment until all acceptance gates are verified.
+
+### Public deployment checkpoint — 2026-12-01
+
+- A14: Vercel Services production deployment Ready (58 seconds) at https://routesphere-cloud.vercel.app/. Public frontend, seeded dispatcher login/dashboard, and API database/Redis readiness verified; three dedicated Aiven PostgreSQL migrations and seed completed. Both Python services built, but hosted compute workflows and Hostless worker execution are still unverified. No full A14 acceptance or final score claimed.
+- A13: public OpenAPI JSON verified. Swagger asset packaging defect found and fixed locally; API build, contract test, and all six docs smoke endpoints passed. Hosted Swagger UI re-verification pending.
