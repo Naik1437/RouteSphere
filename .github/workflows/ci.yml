@@ -74,6 +74,7 @@ jobs:
       - run: npm run db:generate
       - run: npm run lint
       - run: npm run build
+      - run: npm run test:components
       - run: npm run test:webhook-security
       - run: npm run docs:validate
       - name: Prepare test database
@@ -103,3 +104,33 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
 
+  deploy:
+    # Automatic production deployment after every green master push.
+    # Inert until repository secrets VERCEL_TOKEN, VERCEL_ORG_ID and VERCEL_PROJECT_ID are configured.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [source-security, python, node]
+    runs-on: ubuntu-latest
+    concurrency: production-deploy
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip when deployment secrets are absent
+        id: gate
+        run: |
+          if [ -z "$VERCEL_TOKEN" ] || [ -z "$VERCEL_ORG_ID" ] || [ -z "$VERCEL_PROJECT_ID" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"; echo "Vercel secrets not configured; deployment skipped."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
+      - name: Post-deploy smoke
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          base=https://routesphere-cloud.vercel.app
+          curl -fsS --retry 5 --retry-delay 10 "$base/health/ready" | grep -q '"ready"'
+          curl -fsS "$base/openapi.json" | grep -q '"openapi"'
+          curl -fsS "$base/docs/" | grep -qi swagger

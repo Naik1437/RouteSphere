@@ -1,5 +1,8 @@
 ﻿# RouteSphere â€” Assessment Matrix (Project 10)
 
+**Current checkpoint (2026-12-01):** public GitHub repository and live HTTPS demo confirmed. Cloud route optimization, GPS submission, and ETA success were browser-verified on existing synthetic fixtures. Initial cloud Playwright assignment failure followed by region/transaction fix; fresh full hosted test output is still required. PR #3 remains the deployment integration branch until acceptance. New component tests, lifecycle/worker acceptance checks, backup script, and Swagger asset fix must not be credited as deployed before verification. The independent review's provisional 1,015/1,500 is a baseline only; no fabricated final score. See the current checkpoint in PROJECT_STATUS.md. Older rows and notes below are historical.
+
+
 **Source:** project 10.docx, RouteSphere Learner Project Scope & Assessment Handbook, v1.0, Orion LMS.
 
 **Baseline:** pre-implementation; all requirements NOT STARTED. File paths, test commands, real verification evidence and score estimates must be filled by the implementing and reviewing agents. This is a traceability draft, not proof of completion. Read the original handbook for exact wording and additional obligations.
@@ -467,3 +470,22 @@ Coverage percentages, browser interaction evidence, OpenAPI validator output, in
 Implementation CI: https://github.com/Naik1437/RouteSphere/actions/runs/46581775903. Latest evidence commit has mixed runs: https://github.com/Naik1437/RouteSphere/actions/runs/46582585564 (success), https://github.com/Naik1437/RouteSphere/actions/runs/46582591156 (Secret scan failure). PR #1: https://github.com/Naik1437/RouteSphere/pull/1. Tag `v0.2.0-rc.1` points to the earlier CI-passing implementation commit. Review and merge remain pending.
 
 
+
+### A14 cloud deployment candidate — 2026-12-01
+
+| Evidence | Status |
+|---|---|
+| Four-service configuration and private bindings | Implemented in `vercel.json`; CLI detected all four services in local mode. |
+| Persistent PostgreSQL, Valkey and always-running worker | Provisioning runbook in `docs/cloud-deployment.md`; account eligibility and runtime unverified. |
+| Public HTTPS, migrations/seed in cloud, cloud role tests, worker, backup and redeployment | **UNVERIFIED**; no cloud provisioning or public URL. |
+
+No score or acceptance credit is asserted for public deployment until all acceptance gates are verified.
+
+### Public deployment checkpoint — 2026-12-01
+
+- A14: Vercel Services production deployment Ready (58 seconds) at https://routesphere-cloud.vercel.app/. Public frontend, seeded dispatcher login/dashboard, and API database/Redis readiness verified; three dedicated Aiven PostgreSQL migrations and seed completed. Both Python services built, but hosted compute workflows and Hostless worker execution are still unverified. No full A14 acceptance or final score claimed.
+- A13: public OpenAPI JSON verified. Swagger asset packaging defect found and fixed locally; API build, contract test, and all six docs smoke endpoints passed. Hosted Swagger UI re-verification pending.
+
+- Hosted role workflow rerun on `ca27330`: assignment fixture returned HTTP 500; one failed, four not run. Vercel runtime log identified a closed/missing Prisma transaction. Cloud-only transaction budget and Mumbai-region remediation implemented; do not mark workflow acceptance or deployment readiness until the hosted rerun passes.
+
+Hosted acceptance (2026-12-01, commit 2748abc): cloud integration 4/5 (webhook valid-signature case needs the production secret; rejection verified), hosted Playwright 5/5, fresh worker SENT notification. Details in PROJECT_STATUS.md.

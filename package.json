@@ -15,6 +15,7 @@
     "test": "npm run test --workspaces --if-present",
     "test:integration": "node --test tests/phase2-api.test.mjs",
     "test:webhook-security": "node --test tests/webhook-security.test.mjs",
+    "test:components": "node --import tsx --test tests/workflow-components.test.tsx",
     "test:e2e": "playwright test",
     "docs:validate": "node --test tests/openapi-validation.test.mjs",
     "lint": "npm run lint --workspaces --if-present",

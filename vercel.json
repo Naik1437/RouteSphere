@@ -1,0 +1,129 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "apps/web",
+      "framework": "nextjs",
+      "buildCommand": "node -e \"const fs=require('node:fs'); fs.mkdirSync('public/docs',{recursive:true}); for(const name of ['swagger-ui-bundle.js','swagger-ui-standalone-preset.js','swagger-ui.css','favicon-16x16.png','favicon-32x32.png','oauth2-redirect.html','oauth2-redirect.js']) fs.copyFileSync(require.resolve('swagger-ui-dist/'+name),'public/docs/'+name)\" && npm run build"
+    },
+    "api": {
+      "root": "services/api",
+      "framework": "express",
+      "entrypoint": "src/server.ts",
+      "buildCommand": "npm run db:generate && node -e \"require('node:fs').copyFileSync('../../docs/openapi.yaml', 'openapi.yaml')\"",
+      "functions": {
+        "src/server.ts": {
+          "includeFiles": "openapi.yaml",
+          "maxDuration": 60
+        }
+      },
+      "bindings": [
+        {
+          "type": "service",
+          "service": "tracking",
+          "format": "url",
+          "env": "TRACKING_SERVICE_URL"
+        },
+        {
+          "type": "service",
+          "service": "routes",
+          "format": "url",
+          "env": "ROUTE_SERVICE_URL"
+        }
+      ]
+    },
+    "tracking": {
+      "root": "services/tracking",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app"
+    },
+    "routes": {
+      "root": "services/routes",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/health/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/docs",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/docs/swagger-ui-bundle.js",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/swagger-ui-standalone-preset.js",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/swagger-ui.css",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/favicon-16x16.png",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/favicon-32x32.png",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/oauth2-redirect.html",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/oauth2-redirect.js",
+      "destination": {
+        "service": "web"
+      }
+    },
+    {
+      "source": "/docs/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/openapi.json",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
+    }
+  ],
+  "regions": [
+    "bom1"
+  ]
+}

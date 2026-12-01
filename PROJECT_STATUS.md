@@ -1,4 +1,39 @@
-﻿# RouteSphere Project 10 â€” current status
+# RouteSphere Project 10 â€” current status
+
+## Current cloud checkpoint — 2026-12-01
+
+This checkpoint supersedes conflicting historical claims below. The repository is public at https://github.com/Naik1437/RouteSphere. The public demo is https://routesphere-cloud.vercel.app (Vercel Hobby, Aiven PostgreSQL/Valkey free plans, Hostless worker configured). Deployment changes are in PR #3 until acceptance and merge. Do not describe the deployment as production-ready or assign an unsupported score.
+
+- Cloud migrations and synthetic seed succeeded (operator terminal evidence). HTTPS frontend, login, API readiness and OpenAPI responded. The independent audit confirmed five role logins and access control.
+- Hosted assignment records reached READY after the Mumbai region/Prisma transaction fix. Browser verification using existing synthetic fixtures confirmed route optimization, driver GPS update and customer ETA success on 2026-12-01.
+- The prior hosted Playwright failure is known; a fresh full passing result must be recorded before final acceptance. A historical SENT notification is indirect worker evidence only.
+- This repair introduces driver transit controls, clear result views, notification statuses, three frontend component-render tests, and a Swagger asset smoke check. New changes must be deployed and verified; implementation is not proof.
+- The cloud lifecycle acceptance test verifies warehouse release, assignment, transit, proof, delivery, cross-customer denial, and a fresh SENT notification. The backup script is read-only against the dedicated cloud database and validates the archive catalog. Both require observed results.
+- Remaining acceptance gates: full hosted test results, fresh worker completion, Swagger rendering, backup evidence, PR #3 merge/automatic deployment, and recording. Test records are synthetic; do not delete any database records without explicit authorization.
+- Independent reviewer baseline: approximately 1,015/1,500, not a final assessor grade.
+
+## Hosted acceptance evidence — 2026-12-01 (supersedes the "prior hosted Playwright failure" note above)
+
+Run from the reviewer workstation against https://routesphere-cloud.vercel.app on deployed commit `2748abc`, with owner approval; synthetic records only, nothing deleted.
+
+- `ROUTESPHERE_API_URL=<public URL> ROUTESPHERE_CLOUD_ACCEPTANCE=1 node --test tests/phase2-api.test.mjs`: 4 passed, 1 failed. Passed: five role logins and customer isolation; full lifecycle WH-1796120485617 warehouse release -> assignment -> transit -> POD -> DELIVERED with route optimization, GPS and ETA through the hosted Python services; concurrent assignment exclusivity; GPS invalid/duplicate/late/history protection; Swagger UI and OpenAPI. Fresh worker evidence: delivery notification SENT at 2026-12-01T10:21:31.695Z via the Hostless worker and Aiven Valkey.
+- The webhook case failed with 401 where 202 was expected: the test signs with the CI-only fallback secret, and production correctly rejects signatures not made with its own `WEBHOOK_HMAC_SECRET`. The rejection path is verified live; the valid-signature/replay path is verified only in CI. To verify it live, run once with the production secret in a local shell variable (never committed).
+- `PLAYWRIGHT_BASE_URL=<public URL> ROUTESPHERE_API_URL=<public URL> npx playwright test`: 5 passed (dispatcher map + assignment, driver GPS, warehouse action, customer location, fleet vehicle).
+- Local on branch `repair/final-acceptance`: component tests 3/3, webhook security 2/2, OpenAPI validation 1/1, lint passed.
+- Repair: CI `deploy` job (master only, after all checks; inert until the Vercel secrets exist) with a post-deploy smoke test; README deployment section corrected.
+- Still open: cloud backup evidence (`scripts/backup-cloud.ps1`, operator-run), PR #3 merge, Vercel secrets for automatic deployment, demo recording.
+
+## Implementation repair — 2026-12-01 (branch `repair/api-modules-hardening`)
+
+- API maintainability: `server.ts` (226 dense lines) was split into `context.ts`, `http.ts` and six domain modules under `services/api/src/routes/`, with the route code moved verbatim.
+- Defects fixed: missing records on vehicle PATCH, maintenance completion and notification retry used to return 500 and now return 404 `NOT_FOUND`; duplicate driver email or warehouse code used to return 500 and now returns 409 `ALREADY_EXISTS`; malformed JSON returns 400 `INVALID_JSON`.
+- Request correlation: every response now carries `X-Request-Id` (a safe inbound id is honoured), and error bodies and structured error logs include it.
+- Python routes/tracking now refuse to start on Vercel without a strong, non-default `INTERNAL_SERVICE_TOKEN`, matching the API's existing fail-fast. Regression tests added.
+- `scripts/verify-cloud-webhook.ps1`: operator-run hosted valid-signature webhook check; the secret is entered through a hidden prompt.
+- Verified locally against the rebuilt API container: integration 6/6 (5 in the full run plus the webhook test after configuring the local-only `WEBHOOK_HMAC_SECRET` in ignored `.env`), including the new 404/409/request-id regression; Playwright 5/5; routes pytest 7/7; tracking pytest 7/7; API type-check and workspace lint passed.
+- Not deployed: production still runs `2748abc` until an approved redeploy.
+
+## Historical checkpoints (retained for traceability)
 
 Updated 2026-12-01. This record supersedes stale Phase 1 environment claims below in prior history; source assessment remains authoritative and acceptance is not claimed complete.
 
@@ -85,3 +120,22 @@ Feature branch CI ran the DB-backed webhook integration suite successfully, alon
 - Preserved completed UI work in `apps/web/app/page.tsx` and `apps/web/app/globals.css`. Five-role Playwright suite previously passed 5/5 after the row-accessibility fix; this turn did not modify the UI.
 - The previous Docker permission-denied health-list command was a sandbox execution restriction; earlier elevated service checks were healthy. API build succeeded and only the API container was rebuilt/restarted for the confirmed backend change. No database reset or cloud action.
 - Score readiness remains unassessed at criterion-level. Existing matrix contains historic contradictory checkpoints; this note is the latest evidence, not a claim of 1425+ marks or full submission readiness.
+
+## Cloud deployment preparation — 2026-12-01
+
+- Candidate zero-cost topology: Vercel Hobby Services for Next.js, Express and both private FastAPI services; Aiven Free PostgreSQL and Valkey for persistent data; Hostless Free for the continuous BullMQ worker. Configuration: `vercel.json`; secure provisioning and acceptance runbook: `docs/cloud-deployment.md`. Existing Compose remains unchanged.
+- Verified in a clean checkout of master b2f8817: npm ci, Prisma generation, API TypeScript build, worker TypeScript build, webhook unit tests 2/2 and OpenAPI validation 1/1 passed. Vercel CLI 68.0.0 local mode detected Next.js, Express and both FastAPI services; runtime smoke was blocked by environment error uv_interface_addresses (Unknown system error 1). Service roots, entrypoints, bindings and rewrite targets validated statically.
+- Vercel CLI in this workspace is logged out; Hostless requires account sign-in, and Aiven service capacity has not been confirmed. No cloud resource was created, no credentials were shared, no charge was incurred, and no live deployment URL exists. A14 remains UNVERIFIED until actual end-to-end cloud checks.
+
+## First public cloud deployment — 2026-12-01
+
+- Deployment configuration: branch `deployment/free-tier-services`; Vercel production project `routesphere-cloud`, framework Services. CLI reported Ready in 58 seconds with Next.js, Express, tracking and routes builds. Production: https://routesphere-cloud.vercel.app/.
+- Dedicated Aiven PostgreSQL Free service: all three Prisma migrations and synthetic seed succeeded from the owner's Windows terminal. Public `/health/ready` returned `{"status":"ready"}`; browser dispatcher demo sign-in showed seeded shipment RS-DEMO-SHIP-001 and the dashboard.
+- Aiven Free Valkey was provisioned; API readiness passed. Hostless worker creation was queued; runtime and job consumption are not yet verified.
+- OpenAPI JSON returned successfully. Interactive Swagger UI was missing a serverless asset; copied required Swagger assets into the API build, explicitly included them and served them under /docs. Focused API build, OpenAPI test and local cloud-mode docs smoke passed. Cloud redeploy and verification still required.
+- Remaining: hosted role workflows (including Python routes and tracking), worker queue consumption, backup/redeploy evidence, quota/usage confirmation, final CI/merge, recording. No overall score or permanent uptime assertion.
+
+### Cloud assignment transaction correction — 2026-12-01
+
+- Production redeploy `ca27330` Ready in 32 seconds. Hosted Playwright stopped at the fixture setup assignment (HTTP 500; one failed, four not run). Vercel runtime log reported Prisma transaction not found/closed during `user.findUniqueOrThrow`. The route service had not returned its guarded 503; the failure occurred inside the database transaction.
+- Scoped remediation: keep serializable transaction and validation logic unchanged, allow managed-cloud Prisma transactions a 10-second acquisition wait and 25-second execution window; set single Vercel function region `bom1` near the dedicated Aiven database and a 60-second API function ceiling. Local Prisma defaults remain unchanged. Cloud rerun still required.

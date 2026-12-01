@@ -24,3 +24,10 @@ desktop.ini
 *.tsbuildinfo
 test-results/
 playwright-report/
+
+.vercel/
+services/api/openapi.yaml
+services/api/cloud-swagger/
+apps/web/public/docs/
+.vercel
+.env*
