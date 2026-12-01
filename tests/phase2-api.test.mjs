@@ -39,6 +39,22 @@ test("seeded role logins and customer shipment isolation", async () => {
   assert.equal((await warehouseEvent("PICKED", "picked")).status, 201);
   assert.equal((await warehouseEvent("PACKED", "packed")).status, 201);
   assert.equal((await warehouseEvent("RELEASED", "released")).status, 201);
+  const released = await request(`/api/v1/shipments/${created.data.data.id}`, users.dispatcher.accessToken);
+  assert.equal(released.data.data.status, "READY", "warehouse release must make the shipment dispatchable");
+  const flowSuffix = Date.now();
+  const driver = await request("/api/v1/drivers", users.fleet.accessToken, "POST", { email: `warehouse-flow-${flowSuffix}@routesphere.test`, password: "RouteSphere-Warehouse-Flow-2026!" });
+  const vehicle = await request("/api/v1/vehicles", users.fleet.accessToken, "POST", { registration: `WHF-${flowSuffix}`, capacityKg: 100 });
+  assert.equal(driver.status, 201); assert.equal(vehicle.status, 201);
+  const assigned = await request(`/api/v1/shipments/${created.data.data.id}/assign`, users.dispatcher.accessToken, "POST", { driverId: driver.data.data.id, vehicleId: vehicle.data.data.id, idempotencyKey: `warehouse-flow-${flowSuffix}` });
+  assert.equal(assigned.status, 201, "released shipment should be assignable");
+  const driverSession = await login(driver.data.data.email, "RouteSphere-Warehouse-Flow-2026!");
+  const transit = await request(`/api/v1/shipments/${created.data.data.id}/status`, driverSession.accessToken, "POST", { status: "IN_TRANSIT", idempotencyKey: `warehouse-transit-${flowSuffix}` });
+  assert.equal(transit.status, 200);
+  const proof = await request(`/api/v1/shipments/${created.data.data.id}/proof`, driverSession.accessToken, "POST", { contentType: "application/pdf", fileName: "synthetic-pod.pdf", dataBase64: Buffer.from("synthetic POD for integration test").toString("base64") });
+  assert.equal(proof.status, 201);
+  const delivered = await request(`/api/v1/shipments/${created.data.data.id}/status`, driverSession.accessToken, "POST", { status: "DELIVERED", idempotencyKey: `warehouse-delivered-${flowSuffix}` });
+  assert.equal(delivered.status, 200);
+  assert.equal((await request(`/api/v1/shipments/${created.data.data.id}`, users.dispatcher.accessToken)).data.data.status, "DELIVERED");
 });
 
 test("atomic assignment allows at most one concurrent use of driver and vehicle", async () => {

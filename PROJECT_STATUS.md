@@ -76,3 +76,12 @@ Feature branch CI ran the DB-backed webhook integration suite successfully, alon
 - Final remote CI on feature SHA 6c36cac: run 46581775903 succeeded. PR #1 is open; tag 0.2.0-rc.1 is published. No merge/review approval claimed.
 
 
+
+## Warehouse-release lifecycle fix — 2026-12-01
+
+- Confirmed defect: `/api/v1/warehouse/events` previously recorded `RELEASED` but left shipment status `CREATED`, making warehouse and dispatcher views disagree. Fixed in `services/api/src/server.ts`: final release now updates `CREATED` to `READY` and writes the corresponding `StatusTransition` in the same transaction. Sequence, warehouse scope and idempotency checks remain enforced.
+- Added lifecycle regression in `tests/phase2-api.test.mjs`: fresh shipment -> RECEIVED -> rejected out-of-order RELEASED -> PICKED -> PACKED -> RELEASED -> assert READY -> dispatcher assignment -> driver IN_TRANSIT -> synthetic POD -> DELIVERED. This scenario passed as the first case in the run.
+- Focused API regression: role/isolation + full warehouse-to-delivery lifecycle passed; assignment concurrency passed; GPS coordinate/duplicate/late/history checks passed; Swagger/OpenAPI endpoint smoke passed (4 selected tests, all passed). Webhook unit suite passed 2/2. Full local integration also reports webhook endpoint cases unavailable because local Compose lacks `WEBHOOK_HMAC_SECRET` and the secure API response is 503; do not confuse that environment result with a pass. GitHub CI is expected to verify the configured webhook integration.
+- Preserved completed UI work in `apps/web/app/page.tsx` and `apps/web/app/globals.css`. Five-role Playwright suite previously passed 5/5 after the row-accessibility fix; this turn did not modify the UI.
+- The previous Docker permission-denied health-list command was a sandbox execution restriction; earlier elevated service checks were healthy. API build succeeded and only the API container was rebuilt/restarted for the confirmed backend change. No database reset or cloud action.
+- Score readiness remains unassessed at criterion-level. Existing matrix contains historic contradictory checkpoints; this note is the latest evidence, not a claim of 1425+ marks or full submission readiness.
