@@ -23,7 +23,10 @@ if (onVercel) {
   }
   if (process.env.JWT_ACCESS_SECRET === process.env.JWT_REFRESH_SECRET) throw new Error("JWT secrets must be distinct");
 }
-const prisma = new PrismaClient();
+// Keep local defaults; managed PostgreSQL can need more time after a cold start.
+const prisma = new PrismaClient(onVercel ? {
+  transactionOptions: { maxWait: 10_000, timeout: 25_000 },
+} : undefined);
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: onVercel ? 1 : null });
 const queue = new Queue("routesphere-events", { connection: redis });
 const app = express();

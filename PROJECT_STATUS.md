@@ -99,3 +99,8 @@ Feature branch CI ran the DB-backed webhook integration suite successfully, alon
 - Aiven Free Valkey was provisioned; API readiness passed. Hostless worker creation was queued; runtime and job consumption are not yet verified.
 - OpenAPI JSON returned successfully. Interactive Swagger UI was missing a serverless asset; copied required Swagger assets into the API build, explicitly included them and served them under /docs. Focused API build, OpenAPI test and local cloud-mode docs smoke passed. Cloud redeploy and verification still required.
 - Remaining: hosted role workflows (including Python routes and tracking), worker queue consumption, backup/redeploy evidence, quota/usage confirmation, final CI/merge, recording. No overall score or permanent uptime assertion.
+
+### Cloud assignment transaction correction — 2026-12-01
+
+- Production redeploy `ca27330` Ready in 32 seconds. Hosted Playwright stopped at the fixture setup assignment (HTTP 500; one failed, four not run). Vercel runtime log reported Prisma transaction not found/closed during `user.findUniqueOrThrow`. The route service had not returned its guarded 503; the failure occurred inside the database transaction.
+- Scoped remediation: keep serializable transaction and validation logic unchanged, allow managed-cloud Prisma transactions a 10-second acquisition wait and 25-second execution window; set single Vercel function region `bom1` near the dedicated Aiven database and a 60-second API function ceiling. Local Prisma defaults remain unchanged. Cloud rerun still required.

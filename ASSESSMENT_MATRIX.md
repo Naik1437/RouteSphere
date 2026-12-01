@@ -482,3 +482,5 @@ No score or acceptance credit is asserted for public deployment until all accept
 
 - A14: Vercel Services production deployment Ready (58 seconds) at https://routesphere-cloud.vercel.app/. Public frontend, seeded dispatcher login/dashboard, and API database/Redis readiness verified; three dedicated Aiven PostgreSQL migrations and seed completed. Both Python services built, but hosted compute workflows and Hostless worker execution are still unverified. No full A14 acceptance or final score claimed.
 - A13: public OpenAPI JSON verified. Swagger asset packaging defect found and fixed locally; API build, contract test, and all six docs smoke endpoints passed. Hosted Swagger UI re-verification pending.
+
+- Hosted role workflow rerun on `ca27330`: assignment fixture returned HTTP 500; one failed, four not run. Vercel runtime log identified a closed/missing Prisma transaction. Cloud-only transaction budget and Mumbai-region remediation implemented; do not mark workflow acceptance or deployment readiness until the hosted rerun passes.

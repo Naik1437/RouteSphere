@@ -12,7 +12,8 @@
       "buildCommand": "npm run db:generate && node -e \"const fs=require('node:fs'); fs.copyFileSync('../../docs/openapi.yaml','openapi.yaml'); fs.mkdirSync('cloud-swagger',{recursive:true}); for(const name of ['swagger-ui-bundle.js','swagger-ui-standalone-preset.js','swagger-ui.css','favicon-16x16.png','favicon-32x32.png','oauth2-redirect.html','oauth2-redirect.js']) fs.copyFileSync(require.resolve('swagger-ui-dist/'+name),'cloud-swagger/'+name)\"",
       "functions": {
         "src/server.ts": {
-          "includeFiles": "{openapi.yaml,cloud-swagger/**}"
+          "includeFiles": "{openapi.yaml,cloud-swagger/**}",
+          "maxDuration": 60
         }
       },
       "bindings": [
@@ -78,5 +79,8 @@
         "service": "web"
       }
     }
+  ],
+  "regions": [
+    "bom1"
   ]
 }
