@@ -487,3 +487,5 @@ No score or acceptance credit is asserted for public deployment until all accept
 - A13: public OpenAPI JSON verified. Swagger asset packaging defect found and fixed locally; API build, contract test, and all six docs smoke endpoints passed. Hosted Swagger UI re-verification pending.
 
 - Hosted role workflow rerun on `ca27330`: assignment fixture returned HTTP 500; one failed, four not run. Vercel runtime log identified a closed/missing Prisma transaction. Cloud-only transaction budget and Mumbai-region remediation implemented; do not mark workflow acceptance or deployment readiness until the hosted rerun passes.
+
+Hosted acceptance (2026-12-01, commit 2748abc): cloud integration 4/5 (webhook valid-signature case needs the production secret; rejection verified), hosted Playwright 5/5, fresh worker SENT notification. Details in PROJECT_STATUS.md.
