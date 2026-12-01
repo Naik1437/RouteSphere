@@ -187,3 +187,29 @@ test("missing and duplicate resources map to 404/409 with a correlated request i
   const generated = await fetch(`${base}/health/live`, { headers: { "x-request-id": "bad id with spaces" } });
   assert.match(generated.headers.get("x-request-id") ?? "", /^[0-9a-f-]{36}$/);
 });
+
+test("a shipment cannot hold more than one active assignment (repeated and concurrent)", async () => {
+  const [dispatcher, customer, fleet] = await Promise.all([login(emails.dispatcher), login(emails.customer), login(emails.fleet)]);
+  const suffix = Date.now();
+  const resources = await Promise.all([1, 2, 3, 4].map(async n => ({
+    driver: (await request("/api/v1/drivers", fleet.accessToken, "POST", { email: `dup-${suffix}-${n}@routesphere.test`, password: "RouteSphere-Dup-Driver-2026!" })).data.data.id,
+    vehicle: (await request("/api/v1/vehicles", fleet.accessToken, "POST", { registration: `DUP-${suffix}-${n}`.slice(0, 24), capacityKg: 200 })).data.data.id,
+  })));
+  const makeShipment = async tag => (await request("/api/v1/shipments", dispatcher.accessToken, "POST", { reference: `DUP-${suffix}-${tag}`, customerId: customer.user.id, weightKg: 20, stops: [{ latitude: 12.97, longitude: 77.59 }] })).data.data.id;
+  const assign = (shipmentId, r, tag) => request(`/api/v1/shipments/${shipmentId}/assign`, dispatcher.accessToken, "POST", { driverId: r.driver, vehicleId: r.vehicle, idempotencyKey: `dup-${suffix}-${tag}` });
+  // Repeated: a second assignment with a different free driver and vehicle is rejected.
+  const repeated = await makeShipment("repeat");
+  assert.equal((await assign(repeated, resources[0], "r1")).status, 201);
+  const second = await assign(repeated, resources[1], "r2");
+  assert.equal(second.status, 409); assert.equal(second.data.error.code, "SHIPMENT_ALREADY_ASSIGNED");
+  // Same idempotency key replays the original assignment instead of creating a second one.
+  assert.equal((await assign(repeated, resources[0], "r1")).status, 201);
+  // Concurrent: two different free driver/vehicle pairs race for one shipment; exactly one wins.
+  const raced = await makeShipment("race");
+  const results = await Promise.all([assign(raced, resources[2], "c1"), assign(raced, resources[3], "c2")]);
+  assert.equal(results.filter(r => r.status === 201).length, 1, JSON.stringify(results.map(r => r.status)));
+  assert.equal(results.filter(r => r.status === 409).length, 1, JSON.stringify(results.map(r => [r.status, r.data?.error?.code])));
+  const active = (await request("/api/v1/assignments", dispatcher.accessToken)).data.data.filter(a => a.shipmentId === raced || a.shipmentId === repeated);
+  assert.equal(active.filter(a => a.shipmentId === raced).length, 1);
+  assert.equal(active.filter(a => a.shipmentId === repeated).length, 1);
+});
