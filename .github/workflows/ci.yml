@@ -123,7 +123,8 @@ jobs:
         run: bash scripts/ci/check-deploy-secrets.sh
       - name: Verify Vercel credentials
         # The CLI reads VERCEL_TOKEN from the environment; the token never appears on a command line.
-        run: npx --yes vercel@latest whoami > /dev/null || { echo "::error title=Invalid Vercel credentials::VERCEL_TOKEN was rejected by Vercel"; exit 1; }
+        # Checks access to the target project (works for team-scoped tokens, unlike `whoami`).
+        run: npx --yes vercel@latest project inspect "$VERCEL_PROJECT_ID" --scope "$VERCEL_ORG_ID" > /dev/null || { echo "::error title=Invalid Vercel credentials::VERCEL_TOKEN cannot access the production project"; exit 1; }
       - name: Deploy to production
         id: deploy
         run: |
