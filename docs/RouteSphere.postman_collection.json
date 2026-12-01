@@ -1,0 +1,9 @@
+{
+  "info": {"name":"RouteSphere API","description":"Phase 1 API contract; live routes documented incrementally","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+  "item": [
+    {"name":"Health","item":[{"name":"Ready","request":{"method":"GET","url":"{{api}}/health/ready"}}]},
+    {"name":"Authentication","item":[{"name":"Login","request":{"method":"POST","header":[{"key":"Content-Type","value":"application/json"}],"body":{"mode":"raw","raw":"{\"email\":\"dispatcher@routesphere.test\",\"password\":\"replace-demo-password\"}"},"url":"{{api}}/api/v1/auth/login"}}]},
+    {"name":"Shipments","item":[{"name":"List scoped shipments","request":{"method":"GET","header":[{"key":"Authorization","value":"Bearer {{accessToken}}"}],"url":"{{api}}/api/v1/shipments"}}]}
+  ],
+  "variable": [{"key":"api","value":"http://localhost:4010"},{"key":"accessToken","value":""}]
+}

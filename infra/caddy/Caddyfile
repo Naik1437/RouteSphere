@@ -1,0 +1,7 @@
+{$SITE_ADDRESS} {
+  encode zstd gzip
+  handle /api/* { reverse_proxy api:4010 }
+  handle /tracking/* { reverse_proxy tracking:8010 }
+  handle /routes/* { reverse_proxy routes:8011 }
+  handle { reverse_proxy web:3010 }
+}

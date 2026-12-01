@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const base = process.env.ROUTESPHERE_API_URL ?? "http://127.0.0.1:4010";
+const password = process.env.ROUTESPHERE_TEST_PASSWORD ?? "RouteSphere-Demo-Only-2026!";
+const emails = { dispatcher: "dispatcher@routesphere.test", driver: "driver@routesphere.test", warehouse: "warehouse@routesphere.test", customer: "customer@routesphere.test", customer2: "customer2@routesphere.test", fleet: "fleet@routesphere.test" };
+async function request(path, token, method = "GET", body) {
+  const response = await fetch(`${base}${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const data = response.status === 204 ? null : await response.json();
+  return { status: response.status, data };
+}
+async function login(email, secret = password) {
+  const result = await request("/api/v1/auth/login", null, "POST", { email, password: secret });
+  assert.equal(result.status, 200, `login failed for seeded role ${email}`);
+  return result.data;
+}
+
+test("seeded role logins and customer shipment isolation", async () => {
+  const users = {};
+  for (const [role, email] of Object.entries(emails)) users[role] = await login(email);
+  assert.deepEqual(new Set(Object.values(users).map(x => x.user.role)), new Set(["DISPATCHER", "DRIVER", "WAREHOUSE_OPERATOR", "CUSTOMER", "FLEET_ADMIN"]));
+  const dispatcherShipments = await request("/api/v1/shipments", users.dispatcher.accessToken);
+  assert.equal(dispatcherShipments.status, 200);
+  const customerShipments = await request("/api/v1/shipments", users.customer2.accessToken);
+  assert.equal(customerShipments.status, 200);
+  assert.ok(customerShipments.data.data.every(s => s.customerId === users.customer2.user.id));
+  assert.equal((await request("/api/v1/shipments", users.customer.accessToken, "POST", {})).status, 403);
+  const warehouses = await request("/api/v1/warehouses", users.warehouse.accessToken);
+  assert.equal(warehouses.status, 200); assert.ok(warehouses.data.data.length);
+  const wh = warehouses.data.data[0]; const suffix = Date.now();
+  const created = await request("/api/v1/shipments", users.dispatcher.accessToken, "POST", { reference: `WH-${suffix}`, customerId: users.customer.user.id, warehouseId: wh.id, weightKg: 5, stops: [{ latitude: 12.97, longitude: 77.59 }] });
+  assert.equal(created.status, 201);
+  const visible = await request("/api/v1/shipments", users.warehouse.accessToken);
+  assert.ok(visible.data.data.some(s => s.id === created.data.data.id));
+  const warehouseEvent = (action, key) => request("/api/v1/warehouse/events", users.warehouse.accessToken, "POST", { shipmentId: created.data.data.id, warehouseId: wh.id, action, idempotencyKey: `${key}-${suffix}` });
+  assert.equal((await warehouseEvent("RECEIVED", "received")).status, 201);
+  assert.equal((await warehouseEvent("RELEASED", "out-of-order")).status, 409);
+  assert.equal((await warehouseEvent("PICKED", "picked")).status, 201);
+  assert.equal((await warehouseEvent("PACKED", "packed")).status, 201);
+  assert.equal((await warehouseEvent("RELEASED", "released")).status, 201);
+});
+
+test("atomic assignment allows at most one concurrent use of driver and vehicle", async () => {
+  const [dispatcher, customer, fleet] = await Promise.all([login(emails.dispatcher), login(emails.customer), login(emails.fleet)]);
+  const suffix = Date.now();
+  const driver = await request("/api/v1/drivers", fleet.accessToken, "POST", { email: `race-${suffix}@routesphere.test`, password: "RouteSphere-Race-Driver-2026!" });
+  const vehicle = await request("/api/v1/vehicles", fleet.accessToken, "POST", { registration: `TEST-${suffix}`, capacityKg: 200 });
+  assert.equal(driver.status, 201);
+  assert.equal(vehicle.status, 201);
+  const makeShipment = async suffix => request("/api/v1/shipments", dispatcher.accessToken, "POST", { reference: `TEST-${Date.now()}-${suffix}`, customerId: customer.user.id, weightKg: 20, stops: [{ latitude: 12.97, longitude: 77.59 }] });
+  const [a, b] = await Promise.all([makeShipment("a"), makeShipment("b")]);
+  assert.equal(a.status, 201); assert.equal(b.status, 201);
+  const assign = (s, suffix) => request(`/api/v1/shipments/${s.data.data.id}/assign`, dispatcher.accessToken, "POST", { driverId: driver.data.data.id, vehicleId: vehicle.data.data.id, idempotencyKey: `test-${Date.now()}-${suffix}` });
+  const results = await Promise.all([assign(a, "a"), assign(b, "b")]);
+  assert.equal(results.filter(r => r.status === 201).length, 1, JSON.stringify(results));
+  assert.equal(results.filter(r => r.status === 409).length, 1, JSON.stringify(results));
+  const notifications = await request("/api/v1/notifications", dispatcher.accessToken);
+  assert.equal(notifications.status, 200);
+  const created = notifications.data.data.find(n => n.shipmentId === (results[0].status === 201 ? a.data.data.id : b.data.data.id));
+  assert.ok(created);
+  assert.equal((await request(`/api/v1/notifications/${created.id}/retry`, dispatcher.accessToken, "POST", {})).status, 202);
+  let delivery;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    delivery = (await request("/api/v1/notifications", dispatcher.accessToken)).data.data.find(n => n.id === created.id);
+    if (delivery?.status === "SENT") break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.equal(delivery?.status, "SENT");
+});
+
+test("GPS rejects bad coordinates, handles duplicate and late events, and protects history", async () => {
+  const [dispatcher, customer, fleet] = await Promise.all([login(emails.dispatcher), login(emails.customer), login(emails.fleet)]);
+  const suffix = Date.now();
+  const driver = await request("/api/v1/drivers", fleet.accessToken, "POST", { email: `gps-${suffix}@routesphere.test`, password: "RouteSphere-Test-Driver-2026!" });
+  const vehicle = await request("/api/v1/vehicles", fleet.accessToken, "POST", { registration: `GPS-${suffix}`, capacityKg: 100 });
+  const shipment = await request("/api/v1/shipments", dispatcher.accessToken, "POST", { reference: `GPS-${suffix}`, customerId: customer.user.id, weightKg: 10, stops: [{ latitude: 12.97, longitude: 77.59 }] });
+  assert.equal(driver.status, 201); assert.equal(vehicle.status, 201); assert.equal(shipment.status, 201);
+  const assignment = await request(`/api/v1/shipments/${shipment.data.data.id}/assign`, dispatcher.accessToken, "POST", { driverId: driver.data.data.id, vehicleId: vehicle.data.data.id, idempotencyKey: `gps-assignment-${suffix}` });
+  assert.equal(assignment.status, 201);
+  const driverToken = (await login(driver.data.data.email, "RouteSphere-Test-Driver-2026!")).accessToken;
+  const bad = await request("/api/v1/tracking/events", driverToken, "POST", { deviceId: "test-device", eventId: "bad", shipmentId: shipment.data.data.id, latitude: 91, longitude: 0, occurredAt: new Date().toISOString() });
+  assert.equal(bad.status, 400);
+  const t = Date.now();
+  const payload = { deviceId: `test-device-${t}`, eventId: `evt-${t}`, shipmentId: shipment.data.data.id, latitude: 12.971, longitude: 77.594, occurredAt: new Date(t).toISOString() };
+  const first = await request("/api/v1/tracking/events", driverToken, "POST", payload);
+  const duplicate = await request("/api/v1/tracking/events", driverToken, "POST", payload);
+  assert.equal(first.status, 201); assert.equal(duplicate.status, 200); assert.equal(duplicate.data.data.duplicate, true);
+  const late = await request("/api/v1/tracking/events", driverToken, "POST", { ...payload, eventId: `${payload.eventId}-late`, latitude: 10, occurredAt: new Date(t - 60_000).toISOString() });
+  assert.equal(late.status, 201); assert.equal(late.data.data.projected, false);
+  assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/location/history`, customer.accessToken)).status, 403);
+  const latest = await request(`/api/v1/shipments/${shipment.data.data.id}/location`, customer.accessToken);
+  assert.equal(latest.status, 200); assert.equal(latest.data.data.latitude, payload.latitude);
+  assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/eta`, customer.accessToken)).status, 200);
+  assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/status`, driverToken, "POST", { status: "DELIVERED", idempotencyKey: `delivery-${t}` })).status, 409);
+  const proof = await request(`/api/v1/shipments/${shipment.data.data.id}/proof`, driverToken, "POST", { contentType: "application/pdf", fileName: "proof.pdf", dataBase64: Buffer.from("synthetic-proof").toString("base64") });
+  assert.equal(proof.status, 201);
+  assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/status`, driverToken, "POST", { status: "IN_TRANSIT", idempotencyKey: `transit-${t}` })).status, 200);
+  assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/status`, driverToken, "POST", { status: "DELIVERED", idempotencyKey: `delivery-${t}` })).status, 200);
+});

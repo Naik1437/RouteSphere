@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-routesphere}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-routesphere_local_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-routesphere}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"], interval: 5s, timeout: 3s, retries: 10 }
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redis_data:/data]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10 }
+    restart: unless-stopped
+  api:
+    build: { context: ., dockerfile: services/api/Dockerfile }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-routesphere}:${POSTGRES_PASSWORD:-routesphere_local_change_me}@postgres:5432/${POSTGRES_DB:-routesphere}?schema=public"
+      REDIS_URL: redis://redis:6379
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    ports: ["127.0.0.1:4010:4010"]
+    command: ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
+    healthcheck: { test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4010/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"], interval: 10s, timeout: 5s, retries: 8 }
+  worker:
+    build: { context: ., dockerfile: services/worker/Dockerfile }
+    env_file: [.env]
+    environment:
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-routesphere}:${POSTGRES_PASSWORD:-routesphere_local_change_me}@postgres:5432/${POSTGRES_DB:-routesphere}?schema=public"
+      REDIS_URL: redis://redis:6379
+    depends_on: { redis: { condition: service_healthy }, api: { condition: service_healthy } }
+    restart: unless-stopped
+  tracking:
+    build:
+      context: services/tracking
+      dockerfile: Dockerfile
+    environment:
+      INTERNAL_SERVICE_TOKEN: "${INTERNAL_SERVICE_TOKEN:-local_service_token_change_me}"
+    ports: ["127.0.0.1:8010:8010"]
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health/ready')"], interval: 10s, timeout: 4s, retries: 5 }
+  routes:
+    build:
+      context: services/routes
+      dockerfile: Dockerfile
+    environment:
+      INTERNAL_SERVICE_TOKEN: "${INTERNAL_SERVICE_TOKEN:-local_service_token_change_me}"
+    ports: ["127.0.0.1:8011:8011"]
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8011/health/ready')"], interval: 10s, timeout: 4s, retries: 5 }
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    environment: { NEXT_PUBLIC_API_BASE_URL: /api/v1 }
+    depends_on: { api: { condition: service_healthy } }
+    ports: ["127.0.0.1:3010:3010"]
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["production"]
+    environment:
+      SITE_ADDRESS: "${SITE_ADDRESS:-localhost}"
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
+    depends_on: [web, api, tracking, routes]
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:

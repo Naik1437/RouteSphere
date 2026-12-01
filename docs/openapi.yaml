@@ -1,0 +1,98 @@
+openapi: 3.1.0
+info:
+  title: RouteSphere Core API
+  version: 0.2.0
+  description: Express business API; tracking and route compute are separate FastAPI services. All records are synthetic.
+servers:
+  - url: http://localhost:4010
+security:
+  - bearerAuth: []
+paths:
+  /health/live:
+    get: { security: [], summary: Liveness, responses: { '200': { description: Alive } } }
+  /health/ready:
+    get: { security: [], summary: Database and Redis readiness, responses: { '200': { description: Ready }, '503': { description: Unavailable } } }
+  /api/v1/auth/login:
+    post: { security: [], summary: Sign in and set HttpOnly refresh cookie, requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Login' } } } }, responses: { '200': { description: Access JWT and role }, '401': { description: Invalid credentials } } }
+  /api/v1/auth/refresh:
+    post: { security: [], summary: Rotate and revoke refresh token, responses: { '200': { description: Rotated access/refresh pair }, '401': { description: Invalid or revoked token } } }
+  /api/v1/auth/logout:
+    post: { summary: Revoke current refresh token, responses: { '204': { description: Revoked } } }
+  /api/v1/shipments:
+    get: { summary: List shipments scoped by role, parameters: [{ in: query, name: status, schema: { type: string } }, { in: query, name: cursor, schema: { type: string } }, { in: query, name: limit, schema: { type: integer, maximum: 100 } }], responses: { '200': { description: Scoped shipment page } } }
+    post: { summary: Create shipment and stops (dispatcher), requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ShipmentCreate' } } } }, responses: { '201': { description: Created }, '400': { description: Invalid data }, '409': { description: Duplicate reference } } }
+  /api/v1/shipments/{id}:
+    get: { summary: Read one shipment subject to role scope, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Shipment detail }, '404': { description: Not visible } } }
+    patch: { summary: Update due date before dispatch (dispatcher), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Updated }, '409': { description: Locked lifecycle state } } }
+  /api/v1/shipments/{id}/stops:
+    get: { summary: Read ordered stops, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Stops } } }
+    post: { summary: Append a stop before dispatch (dispatcher), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Stop added }, '400': { description: Invalid coordinates/window } } }
+  /api/v1/shipments/{id}/assign:
+    post: { summary: Feasibility-check and atomically assign driver and vehicle (dispatcher), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Assigned }, '409': { description: Capacity/state/resource conflict }, '503': { description: Route service unavailable } } }
+  /api/v1/assignments:
+    get: { summary: List active assignments (dispatcher/fleet admin), responses: { '200': { description: Active assignments } } }
+  /api/v1/shipments/{id}/status:
+    post:
+      summary: Apply allowed lifecycle transition; delivery requires proof
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { description: Transition accepted }, '403': { description: Role denied }, '409': { description: Transition rejected } }
+  /api/v1/routes/optimize:
+    post: { summary: Call authenticated route service and persist feasible route plan, responses: { '200': { description: Persisted route plan }, '409': { description: Infeasible stops }, '503': { description: Route service unavailable } } }
+  /api/v1/tracking/events:
+    post: { summary: Validate, deduplicate, append GPS event and advance projection monotonically, responses: { '201': { description: New event }, '200': { description: Exact duplicate }, '409': { description: Conflicting duplicate }, '503': { description: Tracking service unavailable } } }
+  /api/v1/shipments/{id}/location:
+    get: { summary: Read current location when shipment is visible to role, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Latest projection only } } }
+  /api/v1/shipments/{id}/location/history:
+    get:
+      summary: Read history for dispatcher/fleet admin or assigned driver; customer access forbidden
+      parameters: [{ $ref: '#/components/parameters/id' }]
+      responses: { '200': { description: Event history }, '403': { description: Restricted } }
+  /api/v1/shipments/{id}/eta:
+    get: { summary: ETA through authenticated tracking service, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Approximate ETA }, '503': { description: Service unavailable } } }
+  /api/v1/analytics/fleet:
+    get: { summary: Fleet shipment/vehicle/driver/location counts (dispatcher/fleet admin), responses: { '200': { description: Aggregates } } }
+  /api/v1/drivers:
+    get: { summary: List drivers (dispatcher/fleet admin), responses: { '200': { description: Driver directory } } }
+    post: { summary: Create driver (fleet admin), responses: { '201': { description: Created } } }
+  /api/v1/vehicles:
+    get: { summary: List vehicles (dispatcher/fleet/warehouse), responses: { '200': { description: Fleet } } }
+    post: { summary: Add vehicle (fleet admin), responses: { '201': { description: Created } } }
+  /api/v1/maintenance:
+    get: { summary: List maintenance (dispatcher/fleet admin), responses: { '200': { description: Maintenance records } } }
+    post: { summary: Record maintenance (fleet admin), responses: { '201': { description: Created } } }
+  /api/v1/warehouses:
+    get: { summary: List active warehouses, responses: { '200': { description: Warehouses } } }
+    post: { summary: Create warehouse (fleet admin), responses: { '201': { description: Created } } }
+  /api/v1/warehouse/events:
+    post: { summary: Record scoped, ordered warehouse action (warehouse operator), responses: { '201': { description: Recorded }, '409': { description: Invalid sequence } } }
+  /api/v1/shipments/{id}/proof:
+    get: { summary: Read private POD for shipment owner/assigned driver/dispatcher, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '200': { description: Proof metadata and base64 bytes } } }
+    post: { summary: Upload bounded private POD (assigned driver/dispatcher), parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Stored }, '413': { description: Over 1 MB } } }
+  /api/v1/notifications:
+    get: { summary: Inspect simulated notification delivery and retries (dispatcher/fleet admin), responses: { '200': { description: Delivery states } } }
+  /api/v1/notifications/{id}/retry:
+    post: { summary: Requeue failed notification (dispatcher/fleet admin), responses: { '202': { description: Requeued } } }
+  /api/v1/integrations/geocode:
+    post: { summary: Free offline geocoder for Bengaluru, Mumbai, Delhi, Chennai and Hyderabad, responses: { '200': { description: Simulated coordinates }, '503': { description: Failure simulation enabled } } }
+  /api/v1/shipments/{id}/labels:
+    post: { summary: Generate persistent simulated shipping label, parameters: [{ $ref: '#/components/parameters/id' }], responses: { '201': { description: Label artifact }, '503': { description: Failure simulation enabled } } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    id: { in: path, name: id, required: true, schema: { type: string } }
+  schemas:
+    Login:
+      type: object
+      required: [email, password]
+      properties: { email: { type: string, format: email }, password: { type: string, minLength: 10 } }
+    ShipmentCreate:
+      type: object
+      required: [reference, customerId, weightKg, stops]
+      properties:
+        reference: { type: string, minLength: 3, maxLength: 40 }
+        customerId: { type: string }
+        warehouseId: { type: string }
+        weightKg: { type: number, exclusiveMinimum: 0 }
+        dueAt: { type: string, format: date-time }
+        stops: { type: array, minItems: 1, items: { type: object, required: [latitude, longitude], properties: { latitude: { type: number, minimum: -90, maximum: 90 }, longitude: { type: number, minimum: -180, maximum: 180 }, windowStart: { type: string, format: date-time }, windowEnd: { type: string, format: date-time } } } }
