@@ -10,6 +10,8 @@ import { Prisma, PrismaClient, type Role, type ShipmentStatus } from "@prisma/cl
 import { Queue } from "bullmq";
 import Redis from "ioredis";
 import "dotenv/config";
+import { createWebhookRouter } from "./webhook-routes.js";
+import { createDocsRouter } from "./docs-routes.js";
 
 const prisma = new PrismaClient();
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: null });
@@ -29,7 +31,9 @@ const route = (fn: AsyncRoute): RequestHandler => (req, res, next) => { Promise.
 
 app.disable("x-powered-by"); app.use(helmet());
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? "http://localhost:3010", credentials: true }));
-app.use(express.json({ limit: "2mb" }));
+app.use(createDocsRouter());
+app.use(express.json({ limit: "2mb", verify: (req, _res, buffer) => { (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
+app.use("/api/v1/webhooks", createWebhookRouter(prisma));
 app.use((req, _res, next) => { const h = req.header("cookie") ?? ""; req.cookies = Object.fromEntries(h.split(";").map(v => v.trim().split(/=(.*)/s, 2)).filter(v => v.length === 2).map(([k, v]) => [k, decodeURIComponent(v)])); next(); });
 app.use(rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false }));
 app.get("/health/live", (_req, res) => res.json({ status: "ok" }));

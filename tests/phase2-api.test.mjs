@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 
 const base = process.env.ROUTESPHERE_API_URL ?? "http://127.0.0.1:4010";
 const password = process.env.ROUTESPHERE_TEST_PASSWORD ?? "RouteSphere-Demo-Only-2026!";
@@ -96,4 +97,29 @@ test("GPS rejects bad coordinates, handles duplicate and late events, and protec
   assert.equal(proof.status, 201);
   assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/status`, driverToken, "POST", { status: "IN_TRANSIT", idempotencyKey: `transit-${t}` })).status, 200);
   assert.equal((await request(`/api/v1/shipments/${shipment.data.data.id}/status`, driverToken, "POST", { status: "DELIVERED", idempotencyKey: `delivery-${t}` })).status, 200);
+});
+
+test("webhooks authenticate exact bytes, reject stale requests and prevent event replay", async () => {
+  const secret = process.env.WEBHOOK_HMAC_SECRET ?? "RouteSphere-webhook-test-secret-only";
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const eventId = `webhook-${Date.now()}`;
+  const raw = JSON.stringify({ event: "shipment.updated", synthetic: true });
+  const sign = (body, ts) => `sha256=${createHmac("sha256", secret).update(ts).update(".").update(body).digest("hex")}`;
+  const send = (body, ts = timestamp, signature = sign(body, ts), id = eventId) => fetch(`${base}/api/v1/webhooks/route-simulator`, { method: "POST", headers: { "content-type": "application/json", "x-routesphere-event-id": id, "x-routesphere-timestamp": ts, "x-routesphere-signature": signature }, body });
+  assert.equal((await send(raw, timestamp, `sha256=${"0".repeat(64)}`, `${eventId}-bad`)).status, 401);
+  const expired = String(Number(timestamp) - 301);
+  assert.equal((await send(raw, expired, sign(raw, expired), `${eventId}-expired`)).status, 401);
+  assert.equal((await send(raw)).status, 202);
+  assert.equal((await send(raw)).status, 409);
+});
+
+test("serves interactive Swagger UI and the parsed OpenAPI contract", async () => {
+  const ui = await fetch(`${base}/docs/`);
+  assert.equal(ui.status, 200);
+  assert.match(await ui.text(), /Swagger UI/);
+  const contract = await fetch(`${base}/openapi.json`);
+  assert.equal(contract.status, 200);
+  const spec = await contract.json();
+  assert.equal(spec.openapi, "3.1.0");
+  assert.ok(spec.paths["/api/v1/webhooks/{provider}"]);
 });

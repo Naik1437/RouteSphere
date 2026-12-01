@@ -5,11 +5,14 @@ on:
   pull_request:
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   source-security:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v2
         env:
@@ -61,6 +64,8 @@ jobs:
       INTERNAL_SERVICE_TOKEN: routesphere-ci-internal-token
       ROUTE_SERVICE_URL: http://127.0.0.1:8011
       TRACKING_SERVICE_URL: http://127.0.0.1:8010
+      WEBHOOK_HMAC_SECRET: routesphere-ci-webhook-secret-only
+      API_INTERNAL_URL: http://127.0.0.1:4010
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,6 +74,8 @@ jobs:
       - run: npm run db:generate
       - run: npm run lint
       - run: npm run build
+      - run: npm run test:webhook-security
+      - run: npm run docs:validate
       - name: Prepare test database
         run: npm run db:migrate && npm run db:seed
       - name: Start route and tracking services
@@ -84,3 +91,15 @@ jobs:
           cat /tmp/routesphere-api.log
           exit 1
       - run: npm run test:integration
+      - name: Start Next.js web app
+        run: |
+          npm --workspace apps/web run start > /tmp/routesphere-web.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3010; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/routesphere-web.log
+          exit 1
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+

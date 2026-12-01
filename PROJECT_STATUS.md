@@ -1,4 +1,4 @@
-# RouteSphere Project 10 — current status
+﻿# RouteSphere Project 10 â€” current status
 
 Updated 2026-12-01. This record supersedes stale Phase 1 environment claims below in prior history; source assessment remains authoritative and acceptance is not claimed complete.
 
@@ -21,16 +21,16 @@ Updated 2026-12-01. This record supersedes stale Phase 1 environment claims belo
 
 ## Remaining mandatory gaps and blockers
 
-- No public cloud/HTTPS deployment. No confirmed OCI tenancy/free capacity, public DNS/domain, or deploy host; cloud provisioning was not attempted and spend is ₹0.
+- No public cloud/HTTPS deployment. No confirmed OCI tenancy/free capacity, public DNS/domain, or deploy host; cloud provisioning was not attempted and spend is â‚¹0.
 - Caddy config is prepared but no certificate/DNS/reverse-proxy runtime verification. No browser end-to-end checks of dashboard interactions.
-- Assessment-by-assessment A01–A15 acceptance/evidence review remains incomplete. Provider outage recovery and delayed-scan incident simulation were implemented but not independently drilled in this run. OpenAPI YAML has not yet been machine-validated.
+- Assessment-by-assessment A01â€“A15 acceptance/evidence review remains incomplete. Provider outage recovery and delayed-scan incident simulation were implemented but not independently drilled in this run. OpenAPI YAML has not yet been machine-validated.
 - `npm audit --audit-level=high` reports four high findings through pinned Prisma 6 CLI transitive dependencies: `deepmerge-ts <8.0.0` and `effect <=3.22.0`. Prisma 6.19.3 config pins vulnerable versions; compatible clean upgrade was not available without overriding a major dependency. No `--force` upgrade used. Security review remains incomplete.
 - GitHub CLI auth is valid, but no RouteSphere remote/repository was configured. Local Git metadata previously denied writes. Local commit/push has not yet been verified.
 - No live external maps/geocoding, mail/SMS, or carrier provider; all those integrations are synthetic mocks by design.
 
-No completion, deployment, independent review or A01–A15 acceptance is claimed. No secrets or original company assessment/directive files belong in Git. No cloud spend; no destructive data operation.
+No completion, deployment, independent review or A01â€“A15 acceptance is claimed. No secrets or original company assessment/directive files belong in Git. No cloud spend; no destructive data operation.
 
-## Resume update — 2026-12-01
+## Resume update â€” 2026-12-01
 
 - Confirmed repository `C:\Users\neele\RouteSphere`, PowerShell and authenticated GitHub access. Compose stack is running: API, routes, tracking, worker, web, PostgreSQL and Redis; original persistent volumes were not changed.
 - A targeted credential-pattern scan over project source (excluding dependencies, Git metadata and internal assessment/directive) returned no matches. `.env` and the existing custom-format DB backup are ignored. Original `project 10.docx` and internal execution directive are now explicitly ignored for Git.
@@ -55,6 +55,24 @@ The successful incident run retained synthetic accounts, vehicles, shipments, GP
 
 Diagnosis and regression/prevention links are in the evidence report. These were local drills, not cloud incidents. Existing Postgres/Redis volumes were preserved; the script has `finally` restoration for route and worker services.
 
-Vercel read-only check found a Hobby account but no linked/available RouteSphere project. Its existing project list has no RouteSphere project; Vercel alone does not host this Compose stack's persistent Postgres/Redis plus worker. No eligible full-stack ₹0 host, public DNS/domain or HTTPS endpoint was identified, so deployment was not attempted.
+Vercel read-only check found a Hobby account but no linked/available RouteSphere project. Its existing project list has no RouteSphere project; Vercel alone does not host this Compose stack's persistent Postgres/Redis plus worker. No eligible full-stack â‚¹0 host, public DNS/domain or HTTPS endpoint was identified, so deployment was not attempted.
 
-Remaining: machine-validated OpenAPI contract, browser end-to-end dashboard evidence, assessment-by-assessment review, and any eligible host/public-DNS/HTTPS deployment evidence. No completion or deployed acceptance is claimed.
+Remaining from the prior phase: assessment-by-assessment review and any eligible host/public-DNS/HTTPS deployment evidence. The submission work below updates the OpenAPI and browser evidence state.
+
+## Final submission work â€” 2026-12-01
+
+- Added raw-body HMAC-SHA256 verification with timestamp freshness (300 seconds), constant-time signature comparison and PostgreSQL replay uniqueness at `(provider,eventId)`. Files: `services/api/src/webhook-security.ts`, `services/api/src/webhook-routes.ts`, `services/api/prisma/schema.prisma`, migration `services/api/prisma/migrations/20261201020000_webhook_replay/migration.sql`. Regression tests: `tests/webhook-security.test.mjs` passed 2/2 for exact-byte tampering, malformed signatures and stale timestamps; API integration test now covers invalid signature, expiry, accept-once and replay conflict.
+- Extracted API documentation and webhook handlers into `services/api/src/docs-routes.ts` and `services/api/src/webhook-routes.ts`. Local smoke returned Swagger UI HTTP 200 and `/openapi.json` HTTP 200 with OpenAPI 3.1 and webhook path. OpenAPI parser test passed 1/1; Postman collection parsed as JSON.
+- Added inline dispatcher SVG map as `apps/web/components/dispatcher-map.tsx`. Playwright exercised all five role flows against the existing local stack: 5 passed, 0 failed. Concrete run note: `docs/evidence/playwright-role-workflows-2026-12-01.md`; source: `tests/e2e/roles.spec.ts`.
+- Expanded `docs/architecture.md` with ER and request/data-flow Mermaid diagrams and webhook signature/replay rules. Expanded `docs/RouteSphere.postman_collection.json` with dispatch, route, GPS, warehouse, fleet, notification and signed webhook requests. Added test runner config in `playwright.config.ts` and CI browser workflow steps.
+- Local `npm run lint`, `npm run build`, webhook unit tests and OpenAPI validation passed. Final `npm audit --audit-level=high` after dependency additions reported 0 vulnerabilities.
+- Feature branch `feature/webhook-playwright-submission` is pushed at `6c36cac875ae9940639911e2c8f46a150f9a5119`. GitHub Actions run `46581775903` passed on implementation SHA `6c36cac`. After the documentation-only evidence commit `2401eb8`, run `46582585564` passed and run `46582591156` failed the Secret scan job; exact finding details were unavailable before the timebox. Treat the latest head as not fully green. PR #1 is open at https://github.com/Naik1437/RouteSphere/pull/1. Annotated tag `v0.2.0-rc.1` is pushed on the CI-passing commit. PR review/merge is not claimed.
+- Deployment remains blocked under â‚¹0: Vercel Hobby was inspected read-only; no RouteSphere project exists, and Vercel alone cannot host this Compose stack's persistent DB/Redis plus worker. No cloud provisioning was attempted.
+
+Feature branch CI ran the DB-backed webhook integration suite successfully, along with the Playwright browser suite. Existing local database volumes were left untouched.
+
+
+- Governance evidence: gh api repos/Naik1437/RouteSphere/branches/master/protection returned HTTP 403 because branch protection for a private repository requires GitHub Pro or public visibility. Repository visibility was preserved; no paid upgrade or public exposure was made.
+- Final remote CI on feature SHA 6c36cac: run 46581775903 succeeded. PR #1 is open; tag 0.2.0-rc.1 is published. No merge/review approval claimed.
+
+
