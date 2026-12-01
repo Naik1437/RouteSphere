@@ -17,6 +17,24 @@ function object(value: unknown): RecordValue | undefined {
 function number(value: unknown, suffix = "") {
   return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(2)}${suffix}` : "Unavailable";
 }
+
+function RouteStops({ stops }: { stops: unknown }) {
+  if (!Array.isArray(stops)) return null;
+  if (!stops.length) return <p className="mt-2 text-xs">No stops in this route.</p>;
+  return <>
+    <h4 className="mt-3 text-xs font-semibold">Stop sequence</h4>
+    <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs">
+      {stops.map((entry, index) => {
+        const stop = object(entry);
+        const arrival = typeof stop?.arrival === "string" ? new Date(stop.arrival) : null;
+        return <li key={index} aria-label={`Stop ${index + 1}`}>
+          {number(stop?.leg_km, " km")} leg
+          {arrival && !Number.isNaN(arrival.getTime()) ? <> · Arrival {arrival.toLocaleString()}</> : null}
+        </li>;
+      })}
+    </ol>
+  </>;
+}
 export type WorkflowResultKind = "route" | "eta" | "location";
 export function WorkflowResult({ kind, response }: { kind: WorkflowResultKind; response: unknown }) {
   const data = object(object(response)?.data);
@@ -25,6 +43,7 @@ export function WorkflowResult({ kind, response }: { kind: WorkflowResultKind; r
   return <section aria-label={title} className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm">
     <h3 className="font-semibold text-blue-900">{title}</h3>
     {value ? kind === "location" ? <dl className="mt-2 grid gap-1 text-xs"><div>Latitude: {number(value.latitude)}</div><div>Longitude: {number(value.longitude)}</div><div>Recorded: {typeof value.occurredAt === "string" ? new Date(value.occurredAt).toLocaleString() : "Unavailable"}</div></dl> : <dl className="mt-2 grid gap-1 text-xs"><div>Distance: {number(value.distance_km, " km")}</div><div>Estimated duration: {number(value.estimated_minutes, " min")}</div>{kind === "eta" && typeof value.estimated_arrival === "number" ? <div>Arrival: {new Date(value.estimated_arrival * 1000).toLocaleString()}</div> : null}<div>Approximate calculation; no live traffic or road-network routing.</div></dl> : <p className="mt-2 text-xs">No current tracking data available.</p>}
+    {kind === "route" && value ? <RouteStops stops={value.route} /> : null}
   </section>;
 }
 
