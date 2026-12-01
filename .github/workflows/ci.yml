@@ -74,6 +74,7 @@ jobs:
       - run: npm run db:generate
       - run: npm run lint
       - run: npm run build
+      - run: npm run test:components
       - run: npm run test:webhook-security
       - run: npm run docs:validate
       - name: Prepare test database

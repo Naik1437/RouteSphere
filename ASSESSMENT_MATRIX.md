@@ -1,5 +1,8 @@
 ﻿# RouteSphere â€” Assessment Matrix (Project 10)
 
+**Current checkpoint (2026-12-01):** public GitHub repository and live HTTPS demo confirmed. Cloud route optimization, GPS submission, and ETA success were browser-verified on existing synthetic fixtures. Initial cloud Playwright assignment failure followed by region/transaction fix; fresh full hosted test output is still required. PR #3 remains the deployment integration branch until acceptance. New component tests, lifecycle/worker acceptance checks, backup script, and Swagger asset fix must not be credited as deployed before verification. The independent review's provisional 1,015/1,500 is a baseline only; no fabricated final score. See the current checkpoint in PROJECT_STATUS.md. Older rows and notes below are historical.
+
+
 **Source:** project 10.docx, RouteSphere Learner Project Scope & Assessment Handbook, v1.0, Orion LMS.
 
 **Baseline:** pre-implementation; all requirements NOT STARTED. File paths, test commands, real verification evidence and score estimates must be filled by the implementing and reviewing agents. This is a traceability draft, not proof of completion. Read the original handbook for exact wording and additional obligations.

@@ -50,11 +50,38 @@ test("seeded role logins and customer shipment isolation", async () => {
   const driverSession = await login(driver.data.data.email, "RouteSphere-Warehouse-Flow-2026!");
   const transit = await request(`/api/v1/shipments/${created.data.data.id}/status`, driverSession.accessToken, "POST", { status: "IN_TRANSIT", idempotencyKey: `warehouse-transit-${flowSuffix}` });
   assert.equal(transit.status, 200);
+  if (process.env.ROUTESPHERE_CLOUD_ACCEPTANCE === "1") {
+    const route = await request("/api/v1/routes/optimize", users.dispatcher.accessToken, "POST", { shipmentId: created.data.data.id, vehicleId: vehicle.data.data.id, originLat: 12.9716, originLon: 77.5946 });
+    assert.equal(route.status, 200, "hosted route optimizer");
+    assert.ok(Number.isFinite(route.data.data.route.distance_km));
+    const gps = await request("/api/v1/tracking/events", driverSession.accessToken, "POST", { deviceId: `cloud-${suffix}`, eventId: `cloud-gps-${suffix}`, shipmentId: created.data.data.id, latitude: 12.9716, longitude: 77.5946, occurredAt: new Date().toISOString() });
+    assert.equal(gps.status, 201, "hosted GPS update");
+    const eta = await request(`/api/v1/shipments/${created.data.data.id}/eta`, users.customer.accessToken);
+    assert.equal(eta.status, 200, "hosted tracking ETA");
+    assert.ok(Number.isFinite(eta.data.data.estimated_minutes));
+  }
   const proof = await request(`/api/v1/shipments/${created.data.data.id}/proof`, driverSession.accessToken, "POST", { contentType: "application/pdf", fileName: "synthetic-pod.pdf", dataBase64: Buffer.from("synthetic POD for integration test").toString("base64") });
   assert.equal(proof.status, 201);
   const delivered = await request(`/api/v1/shipments/${created.data.data.id}/status`, driverSession.accessToken, "POST", { status: "DELIVERED", idempotencyKey: `warehouse-delivered-${flowSuffix}` });
   assert.equal(delivered.status, 200);
   assert.equal((await request(`/api/v1/shipments/${created.data.data.id}`, users.dispatcher.accessToken)).data.data.status, "DELIVERED");
+  const shipmentId = created.data.data.id;
+  assert.equal((await request(`/api/v1/shipments/${shipmentId}`, users.customer.accessToken)).data.data.status, "DELIVERED");
+  assert.equal((await request(`/api/v1/shipments/${shipmentId}`, users.customer2.accessToken)).status, 404);
+  if (process.env.ROUTESPHERE_CLOUD_ACCEPTANCE === "1") {
+    const deadline = Date.now() + 90_000;
+    let notification;
+    do {
+      const list = await request("/api/v1/notifications", users.dispatcher.accessToken);
+      assert.equal(list.status, 200);
+      notification = list.data.data.find(n => n.shipmentId === shipmentId && n.template === "shipment.delivered");
+      if (notification?.status === "SENT") break;
+      await new Promise(resolve => setTimeout(resolve, 2500));
+    } while (Date.now() < deadline);
+    assert.equal(notification?.status, "SENT", "Hosted worker must process the fresh delivery notification");
+    assert.ok(notification.sentAt, "Hosted worker must persist the send timestamp");
+    console.log(`Cloud lifecycle verified: WH-${suffix}; DELIVERED; route/GPS/ETA; customer isolation; delivery notification SENT at ${notification.sentAt}`);
+  }
 });
 
 test("atomic assignment allows at most one concurrent use of driver and vehicle", async () => {
@@ -133,6 +160,12 @@ test("serves interactive Swagger UI and the parsed OpenAPI contract", async () =
   const ui = await fetch(`${base}/docs/`);
   assert.equal(ui.status, 200);
   assert.match(await ui.text(), /Swagger UI/);
+  for (const asset of ["swagger-ui-bundle.js", "swagger-ui-standalone-preset.js", "swagger-ui-init.js", "swagger-ui.css"]) {
+    const resource = await fetch(`${base}/docs/${asset}`);
+    assert.equal(resource.status, 200, asset);
+    assert.match(resource.headers.get("content-type") ?? "", asset.endsWith(".css") ? /css/ : /javascript/, asset);
+    assert.doesNotMatch((await resource.text()).slice(0, 500), /<!doctype html|<html/i, asset);
+  }
   const contract = await fetch(`${base}/openapi.json`);
   assert.equal(contract.status, 200);
   const spec = await contract.json();

@@ -1,4 +1,4 @@
-# RouteSphere free-tier cloud deployment (candidate; not yet verified)
+# RouteSphere free-tier cloud deployment (live demo; acceptance pending)
 
 This setup keeps the existing Compose services, database volumes and local data unchanged.
 Use only synthetic demonstration data in the cloud. Do not add payment details, activate
@@ -8,7 +8,7 @@ a trial, select a paid SKU, or reuse a service belonging to a previous project.
 
 - Vercel Services (Hobby, non-commercial): one project at the repository root imports
   `vercel.json`. Next.js receives web traffic; Express receives `/api/*`, `/health/*`,
-  `/docs/*` and `/openapi.json`. Tracking and route optimization are private FastAPI
+  `/docs/*` and `/openapi.json` (Swagger static assets go to Next.js). Tracking and route optimization are private FastAPI
   services reached via runtime URL bindings, with the existing internal token.
 - Aiven: one Free PostgreSQL service and one Free Valkey service; independent
   dedicated RouteSphere resources only. Use TLS connection strings. Check the
@@ -71,3 +71,24 @@ Official references:
 
 Free plans have service quotas and may change or suspend inactive resources. This is a
 portfolio/demo deployment, not a production SLA or a guarantee of perpetual availability.
+
+
+## Repeatable hosted acceptance (after deploying the branch)
+
+Run in the cloud checkout with Node.js 22 or newer:
+
+```powershell
+$env:ROUTESPHERE_API_URL = "https://routesphere-cloud.vercel.app"
+$env:ROUTESPHERE_CLOUD_ACCEPTANCE = "1"
+node --test --test-name-pattern "seeded role logins and customer shipment isolation|serves interactive Swagger UI" tests/phase2-api.test.mjs
+```
+
+The lifecycle test creates one new synthetic shipment, driver and vehicle; it checks
+DELIVERED, cross-customer access denial, and waits up to 90 seconds for the worker's
+fresh shipment.delivered notification to be SENT with a persisted timestamp.
+The documentation test checks JavaScript/CSS content types, not just HTTP 200.
+Run Playwright against the public URL and confirm all five roles pass.
+Generate a private backup on your local machine with
+`powershell -ExecutionPolicy Bypass -File scripts/backup-cloud.ps1` (requires Docker,
+PostgreSQL 18 client image and access to the original dedicated service URI).
+Keep the dump private and outside Git. Catalog validation is not a restore drill.

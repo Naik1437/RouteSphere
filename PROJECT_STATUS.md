@@ -1,5 +1,19 @@
 ﻿# RouteSphere Project 10 â€” current status
 
+## Current cloud checkpoint — 2026-12-01
+
+This checkpoint supersedes conflicting historical claims below. The repository is public at https://github.com/Naik1437/RouteSphere. The public demo is https://routesphere-cloud.vercel.app (Vercel Hobby, Aiven PostgreSQL/Valkey free plans, Hostless worker configured). Deployment changes are in PR #3 until acceptance and merge. Do not describe the deployment as production-ready or assign an unsupported score.
+
+- Cloud migrations and synthetic seed succeeded (operator terminal evidence). HTTPS frontend, login, API readiness and OpenAPI responded. The independent audit confirmed five role logins and access control.
+- Hosted assignment records reached READY after the Mumbai region/Prisma transaction fix. Browser verification using existing synthetic fixtures confirmed route optimization, driver GPS update and customer ETA success on 2026-12-01.
+- The prior hosted Playwright failure is known; a fresh full passing result must be recorded before final acceptance. A historical SENT notification is indirect worker evidence only.
+- This repair introduces driver transit controls, clear result views, notification statuses, three frontend component-render tests, and a Swagger asset smoke check. New changes must be deployed and verified; implementation is not proof.
+- The cloud lifecycle acceptance test verifies warehouse release, assignment, transit, proof, delivery, cross-customer denial, and a fresh SENT notification. The backup script is read-only against the dedicated cloud database and validates the archive catalog. Both require observed results.
+- Remaining acceptance gates: full hosted test results, fresh worker completion, Swagger rendering, backup evidence, PR #3 merge/automatic deployment, and recording. Test records are synthetic; do not delete any database records without explicit authorization.
+- Independent reviewer baseline: approximately 1,015/1,500, not a final assessor grade.
+
+## Historical checkpoints (retained for traceability)
+
 Updated 2026-12-01. This record supersedes stale Phase 1 environment claims below in prior history; source assessment remains authoritative and acceptance is not claimed complete.
 
 ## Implemented
