@@ -432,3 +432,17 @@ Focused checks in resume: route tests 6/6 and tracking tests 6/6 passed inside c
 - No change to A15: all five controlled incident drills and real incident evidence remain outstanding. A14 cloud/HTTPS remains unverified; no eligible free host or public DNS is established. OpenAPI machine validation and dashboard browser tests remain open.
 
 CI follow-up: run `46573724267` validated Prisma generation, npm audit, lint, build, migrations and seed, then failed API integration because the route/tracking services were not started (assignment/GPS returned 503). `.github/workflows/ci.yml` now starts these two services before API/worker startup and configures localhost URLs with the same synthetic internal token. Awaiting the next pushed run; no pass claimed.
+
+## Final resume evidence — 2026-12-01
+
+| Assessment | Concrete result | Evidence / remaining scope |
+|---|---|---|
+| A04 / security | GitHub Gitleaks and `npm audit --audit-level=high` passed on SHA `dfb61c9`; audit had 0 findings after root package overrides | `.github/workflows/ci.yml`, `package.json`, `package-lock.json`; targeted local scan also clean. |
+| A09 / A10 / A11 | Private GitHub repo `Naik1437/RouteSphere`; commits `887d7ea`, `f3e6f89`, `dfb61c9` pushed; CI run `46574246951` passed 4 jobs including lint/build, API integration, Python suites, secret scan and audit | `https://github.com/Naik1437/RouteSphere/actions/runs/46574246951`; no image publishing or deployment was run. |
+| A12 | Local API integration 3/3; route tests 6/6; tracking tests 6/6. CI has the same suites. Per-service coverage collection/reporting was added but actual percentages await the next run. | `tests/phase2-api.test.mjs`, `services/routes/tests/test_routes.py`, `services/tracking/tests/test_tracking.py`, `.github/workflows/ci.yml`. |
+| A13 | Architecture guide expanded; Postman collection parses as JSON; OpenAPI YAML has not been machine-validated. | `docs/architecture.md`, `docs/RouteSphere.postman_collection.json`, `docs/openapi.yaml`, `README.md`. |
+| A15 | Five controlled local drills completed using synthetic data: invalid GPS 400; delayed GPS excluded from projection; route outage 503 then healthy; worker pause accumulated 2 jobs, later drained to 0; three configured notification failures recovered on attempt 4. | `scripts/run-incident-simulations.mjs`, `docs/evidence/incident-simulations-20261201042934.md`, `PROJECT_STATUS.md`. |
+| A01–A03, A05–A08 | Existing implementation retained; dashboards, APIs, data model, route/tracking services, event queue and offline integrations were not reimplemented during resume. | Concrete Phase 2 source paths above. Browser end-to-end UI behavior remains unverified. |
+| A14 | No eligible free host, public DNS/domain or HTTPS certificate was confirmed; local stack only. | `compose.yaml`, `infra/caddy/Caddyfile`, `PROJECT_STATUS.md`. |
+
+Coverage percentages, browser interaction evidence, OpenAPI validator output, independent per-assessment scoring and public deployment evidence remain pending. Keep atomic acceptance rows unverified where those specific artifacts are absent.

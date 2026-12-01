@@ -34,11 +34,25 @@ No completion, deployment, independent review or A01–A15 acceptance is claimed
 
 - Confirmed repository `C:\Users\neele\RouteSphere`, PowerShell and authenticated GitHub access. Compose stack is running: API, routes, tracking, worker, web, PostgreSQL and Redis; original persistent volumes were not changed.
 - A targeted credential-pattern scan over project source (excluding dependencies, Git metadata and internal assessment/directive) returned no matches. `.env` and the existing custom-format DB backup are ignored. Original `project 10.docx` and internal execution directive are now explicitly ignored for Git.
-- Updated `.github/workflows/ci.yml` to generate Prisma Client, run API integration tests against ephemeral Postgres/Redis with seeded data and API/worker processes, use the verified `python -m pytest` invocation for both Python services, and run lint/build. First CI run failed because generation and DB setup were missing; workflow corrected, rerun pending.
+- Updated `.github/workflows/ci.yml` to generate Prisma Client, run API integration tests against ephemeral Postgres/Redis with seeded data and API/worker processes, use the verified `python -m pytest` invocation for both Python services, and run lint/build. CI run `46574246951` passed every job on SHA `dfb61c9` (Gitleaks, npm audit, route/tracking tests, lint, build and API integration).
 - Expanded `docs/architecture.md` with data flow, failure boundaries, API/Postman pointers and deployment state. `docs/RouteSphere.postman_collection.json` parses as JSON. `docs/openapi.yaml` is present but a YAML/OpenAPI validator was not available locally, so contract validation remains pending.
 - Verification this resume: `npm run lint` passed; `npm run build` passed across web/API/worker; `npm run test:integration` passed 3/3 against the existing live local stack; route tests passed 6/6 and tracking tests passed 6/6 inside existing containers (Starlette/AnyIO deprecation warning).
-- Secret scan was a targeted credential-pattern scan, not an independently verified Gitleaks run. CI includes Gitleaks but has no remote run yet.
-- Security audit: `npm audit --audit-level=high` passes with zero vulnerabilities after pinning compatible safe transitive overrides in root `package.json` and `package-lock.json`: `deepmerge-ts@8.0.2`, `effect@3.22.5`.
-- Private GitHub repo `https://github.com/Naik1437/RouteSphere` exists. Commits `887d7ea` and `f3e6f89` are pushed to `master`. Run `46565523492` failed due to absent Prisma generation, DB setup and the unresolved audit at that SHA; run `46573724267` passed lint/build/migrations but failed integration tests because route/tracking services were not started in CI. Workflow now starts those services with test token and URLs; next run pending. Five incident drills remain outstanding. Public DNS/eligible free host remain unconfirmed; deployment and HTTPS remain blocked.
+- Added Python coverage collection/reporting to CI and documented the matching local commands in `README.md`; the next CI run will provide actual coverage percentages.
+- Gitleaks completed successfully in CI; targeted local credential-pattern scan also returned no matches. `npm audit --audit-level=high` reports zero vulnerabilities after root overrides resolve `deepmerge-ts@8.0.2` and `effect@3.22.5`.
+- Private GitHub repo `https://github.com/Naik1437/RouteSphere` exists. Commits `887d7ea`, `f3e6f89`, and `dfb61c9` are pushed to `master`; latest recorded CI run passed all jobs. See `https://github.com/Naik1437/RouteSphere/actions/runs/46574246951`.
 
-No incident simulation evidence was produced in this resume. Delayed GPS, wrong GPS, route failure, queue backlog and notification outage remain A15 work; mock failure toggles alone are not incident evidence.
+### A15 local incident evidence
+
+Five controlled simulations ran against synthetic local data. Script: `scripts/run-incident-simulations.mjs`. Successful run evidence: `docs/evidence/incident-simulations-20261201042934.md`.
+
+- Incorrect GPS: latitude 91 returned HTTP 400 `INVALID_INPUT`.
+- Delayed/out-of-order GPS: current event returned 201/projected=true; older event returned 201/projected=false.
+- Route service failure: stopping the route service caused API HTTP 503 `ROUTE_UNAVAILABLE`; route readiness recovered after restart.
+- Queue backlog: with worker stopped, assignment remained persisted and two BullMQ jobs waited; after worker restart, a later Redis `LLEN bull:routesphere-events:wait` query returned 0. All Compose services were running at the follow-up check.
+- Notification outage: worker was run with `MOCK_NOTIFICATION_FAIL_FIRST_N=3`; persisted attempts showed three failures before success, and delivery status ended `SENT` after attempt 4.
+
+The successful incident run retained synthetic accounts, vehicles, shipments, GPS events, notifications and queue records in the existing database. No live production records were used or removed.
+
+Diagnosis and regression/prevention links are in the evidence report. These were local drills, not cloud incidents. Existing Postgres/Redis volumes were preserved; the script has `finally` restoration for route and worker services.
+
+Remaining: machine-validated OpenAPI contract, browser end-to-end dashboard evidence, assessment-by-assessment review, and any free-host/public-DNS/HTTPS deployment evidence. No completion or deployed acceptance is claimed.

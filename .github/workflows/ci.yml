@@ -27,7 +27,9 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -r requirements.txt
         working-directory: services/${{ matrix.service }}
-      - run: python -m pytest -q
+      - run: python -m coverage run --source=app -m pytest -q
+        working-directory: services/${{ matrix.service }}
+      - run: python -m coverage report -m
         working-directory: services/${{ matrix.service }}
   node:
     runs-on: ubuntu-latest

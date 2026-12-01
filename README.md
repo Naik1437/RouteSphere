@@ -20,7 +20,7 @@ Synthetic demo password is `RouteSphere-Demo-Only-2026!` for `dispatcher@routesp
 
 ## Verification, operations, limitations
 
-Run `npm run build`, `npm run test:integration`, `docker compose exec -T routes python -m pytest -q`, and `docker compose exec -T tracking python -m pytest -q`. `docs/openapi.yaml` describes the API. Local maps, notification and label integrations are deterministic mocks; `MOCK_GEOCODING_FAIL`, `MOCK_LABEL_FAIL`, `MOCK_NOTIFICATION_FAIL` and `MOCK_NOTIFICATION_FAIL_FIRST_N` simulate outages. Routing uses a feasibility-aware greedy algorithm with approximate Haversine distance, not road/traffic routing.
+Run `npm run build`, `npm run test:integration`, `docker compose exec -T routes python -m coverage run --source=app -m pytest -q`, and `docker compose exec -T tracking python -m coverage run --source=app -m pytest -q`; follow each Python run with `python -m coverage report -m` in the same service. CI records per-service line coverage. `docs/openapi.yaml` describes the API. Local maps, notification and label integrations are deterministic mocks; `MOCK_GEOCODING_FAIL`, `MOCK_LABEL_FAIL`, `MOCK_NOTIFICATION_FAIL` and `MOCK_NOTIFICATION_FAIL_FIRST_N` simulate outages. Routing uses a feasibility-aware greedy algorithm with approximate Haversine distance, not road/traffic routing.
 
 `./backup.ps1` creates a custom-format backup under ignored `backups/`. `./restore-to-new-db.ps1 -BackupFile <dump>` restores to a new `routesphere_restore_*` database and will not overwrite the live database. This was verified locally; see `PROJECT_STATUS.md`.
 
