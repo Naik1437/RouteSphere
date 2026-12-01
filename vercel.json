@@ -1,0 +1,82 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "apps/web",
+      "framework": "nextjs"
+    },
+    "api": {
+      "root": "services/api",
+      "framework": "express",
+      "entrypoint": "src/server.ts",
+      "buildCommand": "npm run db:generate && node -e \"require('node:fs').copyFileSync('../../docs/openapi.yaml', 'openapi.yaml')\"",
+      "functions": {
+        "src/server.ts": {
+          "includeFiles": "openapi.yaml"
+        }
+      },
+      "bindings": [
+        {
+          "type": "service",
+          "service": "tracking",
+          "format": "url",
+          "env": "TRACKING_SERVICE_URL"
+        },
+        {
+          "type": "service",
+          "service": "routes",
+          "format": "url",
+          "env": "ROUTE_SERVICE_URL"
+        }
+      ]
+    },
+    "tracking": {
+      "root": "services/tracking",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app"
+    },
+    "routes": {
+      "root": "services/routes",
+      "framework": "fastapi",
+      "entrypoint": "app.main:app"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/health/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/docs",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/docs/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/openapi.json",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "web"
+      }
+    }
+  ]
+}

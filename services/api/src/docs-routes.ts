@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import helmet from "helmet";
 import { Router } from "express";
@@ -7,7 +7,10 @@ import { parse as parseYaml } from "yaml";
 
 export function createDocsRouter() {
   const router = Router();
-  const openapi = parseYaml(readFileSync(path.resolve(__dirname, "../../../docs/openapi.yaml"), "utf8")) as Record<string, unknown>;
+  const cloudPath = path.join(process.cwd(), "openapi.yaml");
+  const localPath = path.resolve(__dirname, "../../../docs/openapi.yaml");
+  const openapi = parseYaml(readFileSync(existsSync(cloudPath) ? cloudPath : localPath, "utf8")) as Record<string, unknown>;
+  if (process.env.VERCEL === "1") openapi.servers = [{ url: "/" }];
   router.use("/docs", helmet({ contentSecurityPolicy: { directives: {
     defaultSrc: ["'self'"],
     scriptSrc: ["'self'", "'unsafe-inline'"],

@@ -24,3 +24,6 @@ desktop.ini
 *.tsbuildinfo
 test-results/
 playwright-report/
+
+.vercel/
+services/api/openapi.yaml

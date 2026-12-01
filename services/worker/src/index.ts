@@ -3,6 +3,10 @@ import { Queue, Worker, type Job } from "bullmq";
 import Redis from "ioredis";
 import "dotenv/config";
 
+const cloud = process.env.ROUTESPHERE_CLOUD === "1";
+if (cloud) {
+  if (!process.env.DATABASE_URL?.startsWith("postgresql://") || !process.env.REDIS_URL?.startsWith("rediss://")) throw new Error("Cloud worker requires managed PostgreSQL and TLS Redis/Valkey URLs");
+}
 const connection = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: null });
 const prisma = new PrismaClient();
 const queue = new Queue("routesphere-events", { connection });
@@ -62,7 +66,10 @@ async function processJob(job: Job<Payload>) {
   throw new Error(`Unsupported job type: ${job.name}`);
 }
 
-const worker = new Worker<Payload>("routesphere-events", processJob, { connection, concurrency: 4 });
+const worker = new Worker<Payload>("routesphere-events", processJob, {
+  connection, concurrency: 4,
+  ...(cloud ? { removeOnComplete: { age: 86400, count: 2000 }, removeOnFail: { age: 604800, count: 1000 } } : {}),
+});
 worker.on("completed", job => console.log(JSON.stringify({ level: "info", event: "job.completed", jobId: job.id, name: job.name })));
 worker.on("failed", async (job, error) => {
   console.error(JSON.stringify({ level: "error", event: "job.failed", jobId: job?.id, name: job?.name, attempts: job?.attemptsMade, message: error.message }));

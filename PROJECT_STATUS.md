@@ -85,3 +85,9 @@ Feature branch CI ran the DB-backed webhook integration suite successfully, alon
 - Preserved completed UI work in `apps/web/app/page.tsx` and `apps/web/app/globals.css`. Five-role Playwright suite previously passed 5/5 after the row-accessibility fix; this turn did not modify the UI.
 - The previous Docker permission-denied health-list command was a sandbox execution restriction; earlier elevated service checks were healthy. API build succeeded and only the API container was rebuilt/restarted for the confirmed backend change. No database reset or cloud action.
 - Score readiness remains unassessed at criterion-level. Existing matrix contains historic contradictory checkpoints; this note is the latest evidence, not a claim of 1425+ marks or full submission readiness.
+
+## Cloud deployment preparation — 2026-12-01
+
+- Candidate zero-cost topology: Vercel Hobby Services for Next.js, Express and both private FastAPI services; Aiven Free PostgreSQL and Valkey for persistent data; Hostless Free for the continuous BullMQ worker. Configuration: `vercel.json`; secure provisioning and acceptance runbook: `docs/cloud-deployment.md`. Existing Compose remains unchanged.
+- Verified in a clean checkout of master b2f8817: npm ci, Prisma generation, API TypeScript build, worker TypeScript build, webhook unit tests 2/2 and OpenAPI validation 1/1 passed. Vercel CLI 68.0.0 local mode detected Next.js, Express and both FastAPI services; runtime smoke was blocked by environment error uv_interface_addresses (Unknown system error 1). Service roots, entrypoints, bindings and rewrite targets validated statically.
+- Vercel CLI in this workspace is logged out; Hostless requires account sign-in, and Aiven service capacity has not been confirmed. No cloud resource was created, no credentials were shared, no charge was incurred, and no live deployment URL exists. A14 remains UNVERIFIED until actual end-to-end cloud checks.

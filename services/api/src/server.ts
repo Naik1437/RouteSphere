@@ -13,8 +13,18 @@ import "dotenv/config";
 import { createWebhookRouter } from "./webhook-routes.js";
 import { createDocsRouter } from "./docs-routes.js";
 
+const onVercel = process.env.VERCEL === "1";
+if (onVercel) {
+  for (const key of ["DATABASE_URL", "REDIS_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET", "INTERNAL_SERVICE_TOKEN", "WEBHOOK_HMAC_SECRET"]) {
+    const value = process.env[key];
+    if (!value || (key.endsWith("SECRET") || key === "INTERNAL_SERVICE_TOKEN") && (value.length < 32 || value.includes("change_me") || value.includes("local_only"))) {
+      throw new Error(`Required cloud configuration missing or unsafe: ${key}`);
+    }
+  }
+  if (process.env.JWT_ACCESS_SECRET === process.env.JWT_REFRESH_SECRET) throw new Error("JWT secrets must be distinct");
+}
 const prisma = new PrismaClient();
-const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: null });
+const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", { maxRetriesPerRequest: onVercel ? 1 : null });
 const queue = new Queue("routesphere-events", { connection: redis });
 const app = express();
 const port = Number(process.env.API_PORT ?? 4010);
@@ -29,6 +39,7 @@ declare global { namespace Express { interface Request { principal?: Principal; 
 type AsyncRoute = (req: Request, res: Response, next: NextFunction) => unknown | Promise<unknown>;
 const route = (fn: AsyncRoute): RequestHandler => (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
 
+if (onVercel) app.set("trust proxy", 1);
 app.disable("x-powered-by"); app.use(helmet());
 app.use(cors({ origin: process.env.WEB_ORIGIN ?? "http://localhost:3010", credentials: true }));
 app.use(createDocsRouter());
@@ -154,7 +165,7 @@ app.post("/api/v1/shipments/:id/status", authenticate, route(async (req, res) =>
 }));
 
 // Route optimization and bounded authenticated service calls.
-const serviceCall = async (base: string, endpoint: string, body: unknown, timeoutMs = 2500) => { const abort = new AbortController(); const timer = setTimeout(() => abort.abort(), timeoutMs); try { const response = await fetch(`${base}${endpoint}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${serviceToken}` }, body: JSON.stringify(body), signal: abort.signal }); if (!response.ok) throw new Error(`provider_http_${response.status}`); return await response.json() as Record<string, unknown>; } finally { clearTimeout(timer); } };
+const serviceCall = async (base: string, endpoint: string, body: unknown, timeoutMs = onVercel ? 15000 : 2500) => { const abort = new AbortController(); const timer = setTimeout(() => abort.abort(), timeoutMs); try { const response = await fetch(`${base}${endpoint}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${serviceToken}` }, body: JSON.stringify(body), signal: abort.signal }); if (!response.ok) throw new Error(`provider_http_${response.status}`); return await response.json() as Record<string, unknown>; } finally { clearTimeout(timer); } };
 app.post("/api/v1/routes/optimize", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (req, res) => {
   const p = z.object({ shipmentId: z.string(), vehicleId: z.string(), originLat: z.number().min(-90).max(90), originLon: z.number().min(-180).max(180), averageSpeedKmh: z.number().positive().max(150).optional(), startAt: z.string().datetime().optional() }).safeParse(req.body); if (!p.success) return res.status(400).json({ error: { code: "INVALID_INPUT", message: "Route request is invalid" } });
   const s = await prisma.shipment.findUnique({ where: { id: p.data.shipmentId }, include: { stops: { orderBy: { sequence: "asc" } } } }); const v = await prisma.vehicle.findUnique({ where: { id: p.data.vehicleId } }); if (!s || !v) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Shipment or vehicle not found" } });
@@ -204,6 +215,9 @@ app.get("/api/v1/notifications", authenticate, allow("DISPATCHER", "FLEET_ADMIN"
 app.post("/api/v1/notifications/:id/retry", authenticate, allow("DISPATCHER", "FLEET_ADMIN"), route(async (req, res) => { const row = await prisma.notification.update({ where: { id: req.params.id }, data: { status: "PENDING", attempts: 0, lastError: null } }); await queue.add("notification.send", { notificationId: row.id }, { jobId: `notification-${row.id}-retry-${Date.now()}`, attempts: 5, backoff: { type: "exponential", delay: 1000 } }); res.status(202).json({ data: { id: row.id, status: row.status } }); }));
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => { console.error(JSON.stringify({ level: "error", message: err instanceof Error ? err.message : "unexpected error" })); res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred" } }); });
-const server = app.listen(port, "0.0.0.0", () => console.log(JSON.stringify({ level: "info", message: "api listening", port })));
-async function shutdown() { server.close(); await queue.close(); await redis.quit(); await prisma.$disconnect(); }
-process.once("SIGTERM", () => void shutdown()); process.once("SIGINT", () => void shutdown());
+export default app;
+if (!onVercel) {
+  const server = app.listen(port, "0.0.0.0", () => console.log(JSON.stringify({ level: "info", message: "api listening", port })));
+  async function shutdown() { server.close(); await queue.close(); await redis.quit(); await prisma.$disconnect(); }
+  process.once("SIGTERM", () => void shutdown()); process.once("SIGINT", () => void shutdown());
+}

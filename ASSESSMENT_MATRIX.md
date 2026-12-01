@@ -467,3 +467,13 @@ Coverage percentages, browser interaction evidence, OpenAPI validator output, in
 Implementation CI: https://github.com/Naik1437/RouteSphere/actions/runs/46581775903. Latest evidence commit has mixed runs: https://github.com/Naik1437/RouteSphere/actions/runs/46582585564 (success), https://github.com/Naik1437/RouteSphere/actions/runs/46582591156 (Secret scan failure). PR #1: https://github.com/Naik1437/RouteSphere/pull/1. Tag `v0.2.0-rc.1` points to the earlier CI-passing implementation commit. Review and merge remain pending.
 
 
+
+### A14 cloud deployment candidate — 2026-12-01
+
+| Evidence | Status |
+|---|---|
+| Four-service configuration and private bindings | Implemented in `vercel.json`; CLI detected all four services in local mode. |
+| Persistent PostgreSQL, Valkey and always-running worker | Provisioning runbook in `docs/cloud-deployment.md`; account eligibility and runtime unverified. |
+| Public HTTPS, migrations/seed in cloud, cloud role tests, worker, backup and redeployment | **UNVERIFIED**; no cloud provisioning or public URL. |
+
+No score or acceptance credit is asserted for public deployment until all acceptance gates are verified.
